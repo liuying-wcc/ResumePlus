@@ -1,0 +1,51 @@
+package com.wcc.pojo.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.io.Serial;
+import java.io.Serializable;
+import java.time.LocalDateTime;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@TableName("company")
+public class Company implements Serializable {
+
+    @TableId(type = IdType.AUTO )
+    private Long id;
+
+    private String companyName;
+
+    private String logo;
+
+    private String licenseImg;
+
+    private String industry;
+
+    private String companyScale;
+
+    private String companyType;
+
+    private String intro;
+
+    private byte authStatus;
+
+    private LocalDateTime createTime;
+
+    private LocalDateTime updateTime;
+
+    private Long createUser;
+
+    private Long updateUser;
+
+    private byte isDeleted;
+
+}
