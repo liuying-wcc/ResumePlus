@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.wcc</groupId>
+        <artifactId>ResumePlus</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>common</artifactId>
+
+    <packaging>jar</packaging>
+
+    <properties>
+
+    </properties>
+
+
+    <dependencies>
+        <!-- 1. Hutool 全能工具类 -->
+        <dependency>
+            <groupId>cn.hutool</groupId>
+            <artifactId>hutool-all</artifactId>
+        </dependency>
+
+        <!-- 2. FastJSON2 (用于 JSON 处理) -->
+        <dependency>
+            <groupId>com.alibaba.fastjson2</groupId>
+            <artifactId>fastjson2</artifactId>
+        </dependency>
+
+        <!-- 3. Spring Core (如果需要 @Value 等注解支持，可选) -->
+        <!-- 如果只是纯工具类，可以不引入 Spring，保持纯净 -->
+    </dependencies>
+
+    <!-- 修改点4: 删除了 build 部分 -->
+    <!-- Common 模块不需要 spring-boot-maven-plugin -->
+
+</project>
