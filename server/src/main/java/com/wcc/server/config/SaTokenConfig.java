@@ -11,16 +11,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class SaTokenConfig implements WebMvcConfigurer {
 
     @Override
-    public void addInterceptors(InterceptorRegistry registry){
+    public void addInterceptors(InterceptorRegistry registry) {
+
         registry.addInterceptor(new SaInterceptor(handler -> {
+                    SaRouter.match("/**")
+                            .notMatch("/auth/**")
+                            .check(r -> StpUtil.checkLogin());
+                    SaRouter.match("/admin/**").check(r -> StpUtil.checkRole("admin"));
+                    SaRouter.match("/applicant/**").check(r -> StpUtil.checkRole("applicant"));
+                    SaRouter.match("/recruiter/**").check(r -> StpUtil.checkRole("recruiter"));
 
-            SaRouter.match("/**").check(r -> StpUtil.checkLogin());
-
-            SaRouter.match("/admin").check(r -> StpUtil.checkRole("admin"));
-            SaRouter.match("/applicant").check(r -> StpUtil.checkRole("applicant"));
-            SaRouter.match("/recruiter").check(r -> StpUtil.checkRole("recruiter"));
-
-        })).addPathPatterns("/**");
+                }))
+                .addPathPatterns("/**");
     }
 
 }
