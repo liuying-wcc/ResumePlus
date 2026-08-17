@@ -1,0 +1,44 @@
+package com.wcc.server.service;
+
+import com.wcc.pojo.dto.TemplateDTO;
+import com.wcc.pojo.vo.DashboardVO;
+import com.wcc.pojo.vo.JobListVO;
+import com.wcc.pojo.vo.PageResult;
+import com.wcc.pojo.vo.SysUserVO;
+import com.wcc.pojo.vo.TemplateDetailVO;
+import com.wcc.pojo.vo.TemplateVO;
+
+import java.util.List;
+
+/**
+ * 管理后台服务
+ */
+public interface AdminService {
+
+    /** 仪表盘统计 */
+    DashboardVO getDashboard();
+
+    /** 用户列表（分页 + 用户名搜索） */
+    PageResult<SysUserVO> listUsers(String username, int page, int size);
+
+    /** 冻结/解冻用户 */
+    void updateUserStatus(Long id, Integer status);
+
+    /** 全站职位列表（分页 + 关键词搜索） */
+    PageResult<JobListVO> listAllJobs(String keyword, int page, int size);
+
+    /** 强制下架/恢复职位 */
+    void updateJobStatus(Long id, Integer status);
+
+    // ==================== 模板管理 ====================
+
+    List<TemplateVO> listTemplates();
+
+    TemplateDetailVO getTemplate(Long id);
+
+    Long createTemplate(Long adminId, TemplateDTO dto);
+
+    void updateTemplate(Long id, Long adminId, TemplateDTO dto);
+
+    void deleteTemplate(Long id);
+}

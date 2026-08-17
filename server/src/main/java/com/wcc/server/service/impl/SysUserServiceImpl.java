@@ -1,10 +1,303 @@
 package com.wcc.server.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.google.code.kaptcha.Producer;
+import com.wcc.common.exception.BaseException;
+import com.wcc.pojo.dto.LoginDTO;
+import com.wcc.pojo.dto.PasswordChangeDTO;
+import com.wcc.pojo.dto.RegisterDTO;
+import com.wcc.pojo.dto.UserProfileUpdateDTO;
+import com.wcc.pojo.entity.SysUser;
+import com.wcc.pojo.enums.UserTypeEnum;
+import com.wcc.pojo.vo.CaptchaVO;
+import com.wcc.pojo.vo.LoginVO;
+import com.wcc.pojo.vo.UserProfileVO;
+import com.wcc.server.mapper.SysUserMapper;
+import com.wcc.server.security.JwtUtils;
 import com.wcc.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SysUserServiceImpl implements SysUserService {
+
+    private final Producer defaultKaptcha;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final AuthenticationManager authenticationManager;
+    private final JwtUtils jwtUtils;
+    private final SysUserMapper sysUserMapper;
+    private final PasswordEncoder passwordEncoder;
+
+    private static final String CAPTCHA_REDIS_KEY = "captcha:";
+    private static final long CAPTCHA_EXPIRE_SECONDS = 300;
+    private static final String BLACKLIST_PREFIX = "auth:blacklist:";
+    private static final Set<String> ALLOWED_AVATAR_EXT = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp");
+
+    /** 文件上传根目录（application.yml 配置，Linux 部署用绝对路径） */
+    @Value("${resumeplus.upload-dir:./uploads}")
+    private String uploadDir;
+
+    @Override
+    public CaptchaVO generateCaptcha() {
+        try {
+            String captchaText = defaultKaptcha.createText();
+            BufferedImage captchaImage = defaultKaptcha.createImage(captchaText);
+
+            String captchaKey = UUID.randomUUID().toString().replace("-", "");
+            stringRedisTemplate.opsForValue().set(
+                    CAPTCHA_REDIS_KEY + captchaKey,
+                    captchaText,
+                    CAPTCHA_EXPIRE_SECONDS,
+                    TimeUnit.SECONDS);
+
+            log.debug("验证码: key={}, code={}", captchaKey, captchaText);
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ImageIO.write(captchaImage, "jpg", baos);
+            String base64Image = Base64.getEncoder().encodeToString(baos.toByteArray());
+            return CaptchaVO.builder()
+                    .captchaKey(captchaKey)
+                    .captchaImage("data:image/jpeg;base64," + base64Image)
+                    .build();
+        } catch (IOException e) {
+            throw new BaseException("验证码生成失败", 500);
+        }
+    }
+
+    @Override
+    public LoginVO login(LoginDTO dto) {
+        validateCaptcha(dto.getCaptchaKey(), dto.getCaptchaCode());
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword()));
+        } catch (BadCredentialsException e) {
+            throw new BaseException("用户名或密码错误", 4001);
+        }
+
+        Long userId = Long.valueOf(authentication.getName());
+        SysUser sysUser = sysUserMapper.selectById(userId);
+        if (sysUser == null) {
+            throw new BaseException("用户不存在", 500);
+        }
+
+        String roleName = roleCodeToName(sysUser.getUserType().getCode());
+        String token = jwtUtils.generateToken(userId, roleName);
+
+        log.info("登录成功: userId={}, role={}", userId, roleName);
+        return LoginVO.builder()
+                .token(token)
+                .userId(userId)
+                .userName(sysUser.getUserName())
+                .avatar(sysUser.getAvatar())
+                .userType(sysUser.getUserType().getCode())
+                .build();
+    }
+
+    @Override
+    public LoginVO register(RegisterDTO dto) {
+        validateCaptcha(dto.getCaptchaKey(), dto.getCaptchaCode());
+
+        if (!dto.getPassword().equals(dto.getConfirmPassword())) {
+            throw new BaseException("两次密码不一致", 4001);
+        }
+        if (dto.getUserType() == null || (dto.getUserType() != 1 && dto.getUserType() != 2)) {
+            throw new BaseException("用户类型不正确", 4001);
+        }
+
+        Long existCount = sysUserMapper.selectCount(
+                new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getUserName, dto.getUsername())
+                        .eq(SysUser::getIsDeleted, (byte) 0));
+        if (existCount != null && existCount > 0) {
+            throw new BaseException("用户名已存在", 4001);
+        }
+
+        SysUser newUser = SysUser.builder()
+                .userName(dto.getUsername())
+                .passWord(passwordEncoder.encode(dto.getPassword()))
+                .userType(dto.getUserType() == 1 ? UserTypeEnum.JOB_SEEKER : UserTypeEnum.RECRUITER)
+                .status((byte) 1)
+                .createTime(LocalDateTime.now())
+                .updateTime(LocalDateTime.now())
+                .isDeleted((byte) 0)
+                .build();
+        sysUserMapper.insert(newUser);
+
+        String roleName = roleCodeToName(dto.getUserType());
+        String token = jwtUtils.generateToken(newUser.getId(), roleName);
+
+        log.info("注册成功: userId={}, username={}", newUser.getId(), dto.getUsername());
+        return LoginVO.builder()
+                .token(token)
+                .userId(newUser.getId())
+                .userName(newUser.getUserName())
+                .avatar(null)
+                .userType(dto.getUserType())
+                .build();
+    }
+
+    @Override
+    public void changePassword(PasswordChangeDTO dto, String rawToken) {
+        if (!dto.getNewPassword().equals(dto.getConfirmPassword())) {
+            throw new BaseException("两次密码不一致", 4001);
+        }
+
+        Long userId = com.wcc.common.context.UserContext.getUserId();
+        if (userId == null) {
+            throw new BaseException("未登录", 401);
+        }
+
+        SysUser sysUser = sysUserMapper.selectById(userId);
+        if (sysUser == null) {
+            throw new BaseException("用户不存在", 4020);
+        }
+        if (!passwordEncoder.matches(dto.getOldPassword(), sysUser.getPassWord())) {
+            throw new BaseException("旧密码不正确", 4001);
+        }
+
+        sysUser.setPassWord(passwordEncoder.encode(dto.getNewPassword()));
+        sysUser.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(sysUser);
+
+        // 将当前 JWT 加入 Redis 黑名单，强制重新登录
+        if (rawToken != null) {
+            try {
+                String jti = jwtUtils.getJtiFromToken(rawToken);
+                long ttl = jwtUtils.getExpirationFromToken(rawToken).getTime() - System.currentTimeMillis();
+                if (ttl > 0) {
+                    stringRedisTemplate.opsForValue().set(
+                            BLACKLIST_PREFIX + jti, "1", ttl, TimeUnit.MILLISECONDS);
+                    log.info("密码修改成功，Token 已加入黑名单: userId={}, jti={}", userId, jti);
+                }
+            } catch (Exception e) {
+                log.warn("Token 加入黑名单失败: {}", e.getMessage());
+            }
+        }
+        log.info("密码修改成功: userId={}", userId);
+    }
+
+    @Override
+    public UserProfileVO getProfile(Long userId) {
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw new BaseException("用户不存在", 4020);
+        }
+        return UserProfileVO.builder()
+                .userId(user.getId())
+                .userName(user.getUserName())
+                .avatar(user.getAvatar())
+                .userType(user.getUserType().getCode())
+                .gender(user.getGender())
+                .birthDate(user.getBirthDate())
+                .phone(user.getPhone())
+                .build();
+    }
+
+    @Override
+    public void updateProfile(Long userId, UserProfileUpdateDTO dto) {
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw new BaseException("用户不存在", 4020);
+        }
+        if (dto.getGender() != null && (dto.getGender() < 0 || dto.getGender() > 2)) {
+            throw new BaseException("性别取值不正确", 4001);
+        }
+        if (dto.getBirthDate() != null && dto.getBirthDate().isAfter(LocalDate.now())) {
+            throw new BaseException("出生日期不能晚于今天", 4001);
+        }
+        String phone = dto.getPhone();
+        if (phone != null && !phone.isBlank() && !phone.matches("^1\\d{10}$")) {
+            throw new BaseException("手机号格式不正确", 4001);
+        }
+        user.setGender(dto.getGender() == null ? 0 : dto.getGender());
+        user.setBirthDate(dto.getBirthDate());
+        user.setPhone((phone == null || phone.isBlank()) ? null : phone);
+        user.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(user);
+        log.info("个人资料更新: userId={}", userId);
+    }
+
+    @Override
+    public String uploadAvatar(Long userId, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BaseException("请选择图片文件", 4001);
+        }
+        String original = file.getOriginalFilename();
+        String ext = "";
+        if (original != null && original.contains(".")) {
+            ext = original.substring(original.lastIndexOf('.')).toLowerCase();
+        }
+        if (!ALLOWED_AVATAR_EXT.contains(ext)) {
+            throw new BaseException("仅支持 jpg/png/gif/webp 图片", 4001);
+        }
+        try {
+            Path dir = Paths.get(uploadDir, "avatar");
+            Files.createDirectories(dir);
+            // 文件名带时间戳，重新上传不覆盖旧文件、可绕过缓存
+            String filename = userId + "_" + System.currentTimeMillis() + ext;
+            file.transferTo(dir.resolve(filename).toAbsolutePath());
+            String url = "/uploads/avatar/" + filename;
+
+            SysUser user = sysUserMapper.selectById(userId);
+            if (user != null) {
+                user.setAvatar(url);
+                user.setUpdateTime(LocalDateTime.now());
+                sysUserMapper.updateById(user);
+            }
+            log.info("头像上传成功: userId={}, url={}", userId, url);
+            return url;
+        } catch (IOException e) {
+            log.error("头像上传失败: userId={}", userId, e);
+            throw new BaseException("头像上传失败，请重试", 500);
+        }
+    }
+
+    // ==================== 内部方法 ====================
+
+    private void validateCaptcha(String captchaKey, String captchaCode) {
+        String stored = stringRedisTemplate.opsForValue().get(CAPTCHA_REDIS_KEY + captchaKey);
+        if (stored == null) {
+            throw new BaseException("验证码已过期，请重新获取", 4001);
+        }
+        if (!stored.equalsIgnoreCase(captchaCode)) {
+            throw new BaseException("验证码错误", 4001);
+        }
+        stringRedisTemplate.delete(CAPTCHA_REDIS_KEY + captchaKey);
+    }
+
+    private String roleCodeToName(Integer code) {
+        return switch (code) {
+            case 1 -> "APPLICANT";
+            case 2 -> "RECRUITER";
+            case 3 -> "ADMIN";
+            default -> throw new IllegalArgumentException("未知用户类型: " + code);
+        };
+    }
 }

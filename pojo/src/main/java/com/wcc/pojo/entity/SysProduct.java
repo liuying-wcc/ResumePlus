@@ -1,8 +1,10 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.wcc.pojo.config.PrivilegeConfig;
 import com.wcc.pojo.enums.UserTypeEnum;
 import lombok.AllArgsConstructor;
@@ -18,7 +20,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@TableName("sys_product")
+@TableName(value = "sys_product", autoResultMap = true)
 public class SysProduct implements Serializable {
 
     @TableId(type = IdType.AUTO)
@@ -34,6 +36,7 @@ public class SysProduct implements Serializable {
 
     private int durationDays;
 
+    @TableField(typeHandler = JacksonTypeHandler.class)
     private PrivilegeConfig privilegeJson;
 
     private byte status;

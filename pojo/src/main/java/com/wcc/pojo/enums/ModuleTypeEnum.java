@@ -10,7 +10,8 @@ public enum ModuleTypeEnum implements IEnum<Integer>,BaseEnum<Integer> {
     WORK(2,"工作实习经历"),
     EDU(3,"教育信息"),
     PROJECT(4,"项目经历"),
-    SKILL(5,"专业技能");
+    SKILL(5,"专业技能"),
+    CUSTOM(6,"自定义区块");
 
     @EnumValue
     private final Integer code;

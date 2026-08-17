@@ -1,8 +1,11 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.wcc.pojo.config.AdvicesConfig;
 import com.wcc.pojo.config.DimensionScoreConfig;
 import lombok.AllArgsConstructor;
@@ -17,7 +20,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@TableName("diagnosis")
+@TableName(value = "diagnosis", autoResultMap = true)
 public class Diagnosis implements Serializable {
 
     @TableId(type = IdType.AUTO )
@@ -27,11 +30,17 @@ public class Diagnosis implements Serializable {
 
     private int totalScore;
 
-    private DimensionScoreConfig dimensionScore;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private DimensionScoreConfig dimensionScores;
 
+    @TableField(typeHandler = JacksonTypeHandler.class)
     private AdvicesConfig advices;
 
     private int aiPolishCount;
+
+    /** 乐观锁版本（并发润色计数防丢失） */
+    @Version
+    private Integer version;
 
     private LocalDateTime createTime;
 

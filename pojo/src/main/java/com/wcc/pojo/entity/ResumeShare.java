@@ -3,6 +3,7 @@ package com.wcc.pojo.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -28,6 +29,10 @@ public class ResumeShare implements Serializable {
     private String password;
 
     private int viewCount;
+
+    /** 乐观锁版本（并发 view_count 防丢失） */
+    @Version
+    private Integer version;
 
     private LocalDateTime expireTime;
 

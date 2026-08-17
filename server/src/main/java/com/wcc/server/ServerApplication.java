@@ -1,6 +1,5 @@
 package com.wcc.server;
 
-import cn.dev33.satoken.SaManager;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -11,7 +10,7 @@ public class ServerApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(ServerApplication.class, args);
-        System.out.println("启动成功，Sa-Token 配置如下：" + SaManager.getConfig());
+        System.out.println("启动成功 —— ResumePlus 后端服务");
     }
 
 }

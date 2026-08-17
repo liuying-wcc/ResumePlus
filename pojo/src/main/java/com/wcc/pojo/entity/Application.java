@@ -22,7 +22,7 @@ public class Application implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long applicationId;
+    private Long applicantId;
 
     private Long resumeId;
 
@@ -33,6 +33,9 @@ public class Application implements Serializable {
     private ApplicationStatus status;
 
     private String feedbackMsg;
+
+    /** 招聘者是否已收藏（人才库） */
+    private byte isFavorite;
 
     private LocalDateTime createTime;
 

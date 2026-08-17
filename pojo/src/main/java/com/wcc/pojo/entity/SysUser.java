@@ -1,6 +1,7 @@
 package com.wcc.pojo.entity;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.baomidou.mybatisplus.annotation.IdType;
@@ -27,6 +28,15 @@ public class SysUser implements Serializable {
     private String passWord;
 
     private String avatar;
+
+    /** 性别（0未知/1男/2女） */
+    private Integer gender;
+
+    /** 出生日期（用于计算年龄） */
+    private LocalDate birthDate;
+
+    /** 手机号 */
+    private String phone;
 
     private UserTypeEnum userType;
 

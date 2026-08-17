@@ -1,9 +1,10 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.wcc.pojo.config.ResumeDataConfig;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.wcc.pojo.config.ResumeStyleConfig;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,28 +13,34 @@ import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.Map;
 
+/**
+ * 简历投递快照（投递瞬间冻结简历内容，防止投递后修改导致内容漂移）
+ */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@TableName("application_snapshot")
+@TableName(value = "application_snapshot", autoResultMap = true)
 public class ApplicationSnapshot implements Serializable {
 
-    @TableId(type = IdType.AUTO )
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     private Long applicationId;
 
-    private ResumeDataConfig resumeData;
+    /** 投递瞬间 resume_content 全量模块数据（key: moduleType "1"~"5"） */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> resumeDataJson;
 
-    private ResumeStyleConfig styleConfigStyle;
+    /** 投递瞬间使用的模板样式配置（换肤） */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private ResumeStyleConfig styleConfigJson;
 
     private LocalDateTime createTime;
 
-    private LocalDateTime updateTime;
+    private Long createUser;
 
     private byte isDeleted;
-
-
 }

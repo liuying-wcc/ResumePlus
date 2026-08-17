@@ -33,7 +33,7 @@ public class MsgInbox implements Serializable {
 
     private String title;
 
-    private String text;
+    private String content;
 
     private byte isRead;
 

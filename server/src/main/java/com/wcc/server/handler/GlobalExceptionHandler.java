@@ -4,19 +4,28 @@ import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.Result;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+@RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /**
      * 处理自定义业务异常
+     * <p>code=401（登录态失效）→ 返回 HTTP 401，供前端拦截器统一登出 + 弹窗；其余业务码保持 HTTP 200。
      */
     @ExceptionHandler(BaseException.class)
-    public Result<?> handleBusinessException(BaseException e) {
+    public ResponseEntity<Result<?>> handleBusinessException(BaseException e) {
         log.warn("业务异常：{}", e.getMessage());
-        return Result.fail(e.getCode(), e.getMessage());
+        Result<?> result = Result.fail(e.getCode(), e.getMessage());
+        if (e.getCode() != null && e.getCode() == 401) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 
     /**

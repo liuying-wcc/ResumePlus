@@ -1,7 +1,7 @@
 package com.wcc.server.repository;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.wcc.server.mapper.ApplicationMapper;
+import com.wcc.pojo.entity.Application;
 
-public interface ApplicationRepository extends IService<ApplicationMapper> {
+public interface ApplicationRepository extends IService<Application> {
 }

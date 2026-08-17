@@ -34,7 +34,7 @@ public class PayOrder implements Serializable {
 
     private BigDecimal amount;
 
-    private PayTypeEnum pay_type;
+    private PayTypeEnum payType;
 
     private OrderStatusEnum status;
 

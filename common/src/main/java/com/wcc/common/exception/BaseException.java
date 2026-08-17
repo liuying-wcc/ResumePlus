@@ -7,16 +7,16 @@ public class BaseException extends RuntimeException{
 
     private Integer code;
 
-    BaseException(){
+    public BaseException(){
 
     }
 
-    BaseException(String msg,Integer code){
+    public BaseException(String msg,Integer code){
         super(msg);
         this.code = code;
     }
 
-    BaseException(String msg){
+    public BaseException(String msg){
         super(msg);
         this.code = 500;
     }

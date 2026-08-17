@@ -8,9 +8,23 @@ import lombok.NoArgsConstructor;
 import java.io.Serializable;
 
 @Data
-//@Builder
-//@NoArgsConstructor
-//@AllArgsConstructor
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class LoginVO implements Serializable {
 
+    /** JWT Token */
+    private String token;
+
+    /** 用户 ID */
+    private Long userId;
+
+    /** 用户名 */
+    private String userName;
+
+    /** 头像 URL */
+    private String avatar;
+
+    /** 用户类型（1=求职者, 2=招聘者, 3=管理员） */
+    private Integer userType;
 }

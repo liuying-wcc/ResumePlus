@@ -1,8 +1,10 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.wcc.pojo.config.ResumeStyleConfig;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -16,7 +18,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@TableName("template")
+@TableName(value = "template", autoResultMap = true)
 public class Template implements Serializable {
 
     @TableId(type = IdType.AUTO )
@@ -28,6 +30,7 @@ public class Template implements Serializable {
 
     private String category;
 
+    @TableField(typeHandler = JacksonTypeHandler.class)
     private ResumeStyleConfig configJson;
 
     private byte isPremium;

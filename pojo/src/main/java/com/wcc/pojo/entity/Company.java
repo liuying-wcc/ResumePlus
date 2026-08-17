@@ -38,6 +38,9 @@ public class Company implements Serializable {
 
     private byte authStatus;
 
+    /** 审核驳回原因（auth_status=3 时非空） */
+    private String rejectReason;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

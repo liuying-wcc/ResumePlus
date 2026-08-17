@@ -1,20 +1,21 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.wcc.pojo.config.ModuleDataConfig;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.wcc.pojo.enums.ModuleTypeEnum;
 import lombok.*;
 
-import java.io.Serial;
 import java.io.Serializable;
+import java.util.Map;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@TableName("resume_content")
+@TableName(value = "resume_content", autoResultMap = true)
 public class ResumeContent implements Serializable {
 
     @TableId(type = IdType.AUTO )
@@ -24,9 +25,13 @@ public class ResumeContent implements Serializable {
 
     private ModuleTypeEnum moduleType;
 
-    private ModuleDataConfig moduleData;
+    /**
+     * 模块内容 JSON（5 种模块结构不同，用 Map 承载任意 schema）
+     */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> moduleData;
 
-    private int sort_order;
+    private Integer sortOrder;
 
     private byte isDeleted;
 
