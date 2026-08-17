@@ -94,7 +94,7 @@ Spring Security + JWT，无状态认证。
 `resume_share` / `resume_privacy` / `privacy_blacklist` / `sys_oper_log`（待加）
 
 ### 辅助
-`sys_dictionary`
+`sys_dictionary`（**数据字典**：前端下拉选项统一由后端维护，已建表，见下方「数据字典」）
 
 所有表使用逻辑删除：`is_deleted`（0=未删除, 1=删除），MyBatis-Plus 全局配置。
 
@@ -102,12 +102,13 @@ Spring Security + JWT，无状态认证。
 
 内容与展示分离：`resume_content`（JSON 数据）→ `template.config_json`（CSS 变量）→ 前端渲染 / Playwright PDF
 
-5 个模块类型（`ModuleTypeEnum`）：
-1. **BASIC** - 基础信息（name, phone, email, title, summary 等）
+6 个模块类型（`ModuleTypeEnum`）：
+1. **BASIC** - 基础信息（name, title, phone, email, location, summary, intent{status,city,position,salary} 等）
 2. **WORK** - 工作经历（company, position, startDate, endDate, achievements[] 等）
-3. **EDU** - 教育信息（school, major, degree, gpa 等）
+3. **EDU** - 教育信息（school, major, degree, gpa(富文本HTML) 等）
 4. **PROJECT** - 项目经历（name, role, techStack[], highlights[] 等）
 5. **SKILL** - 专业技能（category, skills[{name, level}] 等）
+6. **CUSTOM** - 自定义区块（items[] → { title, content(富文本HTML) }，可加证书/语言/爱好等）
 
 ## 统一响应格式
 
@@ -161,7 +162,7 @@ Spring Security + JWT，无状态认证。
 
 ## PDF 导出
 
-`ResumeExportService`（Playwright 无头 Chromium）：查询 resume + content + template → 构建内联 HTML（模板 configJson → CSS 变量）→ 打印 A4 PDF → 返回流。
+`ResumeExportService`（Playwright 无头 Chromium）：查询 resume + content + template → 构建内联 HTML（模板 configJson → CSS 变量 + **layoutType 三种布局**）→ 打印 A4 PDF → 返回流。已支持：求职意向、CUSTOM 自定义模块、富文本净化（`richText` 移除 script/on* 属性）。
 
 - 前置条件：`playwright install chromium`（Linux 部署用官方镜像 `mcr.microsoft.com/playwright`）
 - 依赖：`com.microsoft.playwright:playwright:1.60.0`
@@ -174,11 +175,22 @@ Spring Security + JWT，无状态认证。
 - 公开查询：`POST /share/query`（`/share/**` 已放行）→ 校验密码/过期 → `view_count+1` → 返回 `{ title, modules, templateConfig }`
 - 只返回渲染数据，不泄露 userId 等敏感字段
 
+## 数据字典
+
+前端下拉选项统一由后端维护（`sys_dictionary` 表），避免前端写死，管理后台可增删改全站生效。对应 `SysDictionaryService` + `SysDictionaryController` 挂载于 Common/Admin。
+
+- 表：`sys_dictionary`（type/code/label/sort/is_active，唯一 `(type,code)`，逻辑删除）
+- 字典类型：`industry`（行业 24）/ `major`（专业 49）/ `company_scale` / `company_type` / `degree` / `job_degree`
+- 接口：`GET /common/dicts`（公开，按 type 分组，仅启用项）→ 前端 `useDictStore` 缓存一次；`/admin/dicts` CRUD（ROLE_ADMIN）
+- **存值约定**：企业信息（industry/companyScale/companyType）存**code**，展示时前端 `dictLabel` 翻译；教育专业/学历、职位学历要求存 **label**（简历正文原样展示）
+- 原规划「AI 常用动词词库」未实现（AI 不依赖词库）；后续可在本表扩展 `type`（如 `strong_verb`）实现，互不影响
+
 ## 企业认证与职位
 
 - 三表：`company`（auth_status 四态）+ `recruiter`（懒建：注册时不建，首次维护企业信息补建）+ `job`
 - **企业两步式**：`POST /recruiter/company`（保存草稿，不改状态）→ `POST /recruiter/company/submit`（提交认证，状态置 1）→ 管理员审核 → 2 已认证 / 3 已驳回（带 `reject_reason`）
 - **业务规则**：只有 `auth_status=2` 的企业能发布职位；职位默认 `status=1`（招聘中）；**职位数量上限**：免费默认 5 个，VIP 按套餐 `maxJobCount`，超限 4001（`JobServiceImpl.getMaxJobCount`）
+- **前端拦截**：`JobListView` 查企业状态显示引导 banner + 禁用「发布职位」；`JobFormView` 进入校验未认证跳企业页；后端 `createJob`/`updateJob` 均校验 `auth_status=2`
 - 管理员审核：`GET /admin/companies?status=` + `PUT /admin/companies/{id}/auth`（通过 2 / 驳回 3 + 原因必填）
 - 路径权限：`/recruiter/**` → ROLE_RECRUITER，`/admin/**` → ROLE_ADMIN
 
@@ -206,7 +218,7 @@ Spring Security + JWT，无状态认证。
 - `AdminService`：仪表盘统计 + 用户冻结/解冻（status 0/1，冻结后登录被拦截）+ 全站职位下架 + 模板 CRUD
 - 端点：`/admin/dashboard`、`/admin/users[/{id}/status]`、`/admin/jobs[/{id}/status]`、`/admin/templates` CRUD
 - 管理员账号：SQL 种子 `admin` / `Admin@123`（`sql/schema_phase7.sql`）
-- 延后项：词库管理（sys_dictionary 未建表）、订单流水（阶段九后）
+- 延后项：AI 常用动词词库（sys_dictionary 已建为数据字典，词库类型待扩展）、订单流水（阶段九后）
 
 ## 消息通知
 

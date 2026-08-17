@@ -315,18 +315,18 @@ UserContext.remove();
 数据层（resume_content JSON）→ 样式层（template CSS 变量）→ 渲染层（Vue 预览 + Playwright PDF）
 ```
 
-### 5 大模块 JSON Schema
+### 6 大模块 JSON Schema
 
-#### BASIC（基础信息）
+#### BASIC（基础信息，含求职意向）
 ```json
 {
   "name": "张三",
   "phone": "13800138000",
   "email": "zhangsan@example.com",
-  "avatar": "https://oss.example.com/avatar/123.jpg",
   "location": "北京",
   "title": "高级 Java 工程师",
-  "summary": "8年Java开发经验，精通Spring Cloud微服务架构..."
+  "summary": "8年Java开发经验，精通Spring Cloud微服务架构...",
+  "intent": { "status": "离职-随时到岗", "city": "北京", "position": "Java 开发工程师", "salary": "20k-30k" }
 }
 ```
 
@@ -389,12 +389,22 @@ UserContext.remove();
 }]
 ```
 
+#### CUSTOM（自定义区块：证书/语言/爱好等）
+```json
+[{
+  "title": "证书与语言",
+  "content": "<p><b>CET-6</b>（雅思 7.0）</p><ul><li>PMP 项目管理认证</li></ul>"
+}]
+```
+> 教育 `gpa`、自定义 `content` 为富文本 HTML；渲染/导出时已做净化。
+
 ### 模板渲染机制
 
-模板的 `config_json`（对应 `ResumeStyleConfig` 类）存储 CSS 变量：
+模板的 `config_json`（对应 `ResumeStyleConfig` 类）存储**布局 + CSS 变量**：
 
 ```json
 {
+  "layoutType": "classic",
   "font": {
     "family": "'Source Han Serif', 'Noto Serif SC', serif",
     "size": "14px",
@@ -403,7 +413,8 @@ UserContext.remove();
   "colors": {
     "primary": "#1a73e8",
     "text": "#333333",
-    "background": "#ffffff"
+    "background": "#ffffff",
+    "headerBg": "#1a73e8"
   },
   "layout": {
     "marginTop": "20mm", "marginBottom": "15mm",
@@ -415,6 +426,9 @@ UserContext.remove();
   }
 }
 ```
+
+- `layoutType`：`classic`（经典单栏）/ `banner`（顶部横幅）/ `sidebar`（侧边栏双栏），前端 `ResumeRender` 与 PDF 导出均支持
+- `colors.headerBg`：横幅/侧栏背景色（不填默认取 primary）
 
 用户个性化覆盖存储在 `Resume.customStyleJson`（对应 `CustomStyleConfig`）：
 ```json
@@ -445,10 +459,12 @@ UserContext.remove();
 用户点击导出 → Vue → POST /applicant/resumes/{id}/export
   → 后端查询简历数据 + 模板配置
   → Playwright 启动 Chromium
-     → 渲染 HTML + 注入数据 + 应用 CSS
+     → 渲染 HTML + 注入数据 + 应用 CSS（支持 layoutType 三种布局 + CUSTOM 模块 + 求职意向）
      → 打印 A4 PDF
   → 返回 PDF 下载
 ```
+
+> 富文本字段（`gpa` / CUSTOM `content`）导出时经 `richText` 净化（移除 script/iframe/on* 属性）。
 
 ### 分页 CSS
 
@@ -539,7 +555,8 @@ Controller → 诊断编排器 → [缓存命中] → 直接返回
 | 模块 | Controller | 路径前缀 | 已实现 |
 | :--- | :--- | :--- | :--- |
 | 认证 | `AuthController` | `/auth` | ✅ 验证码、登录、注册、改密 |
-| 公共 | `CommonController` | `/common` | ✅ 模板列表 |
+| 公共 | `CommonController` | `/common` | ✅ 模板列表、职位广场、**数据字典 dicts** |
+| 个人中心 | `UserProfileController` | `/user` | ✅ 个人资料 GET/PUT + 头像上传 |
 | 求职者 | `ApplicantController` | `/applicant` | ✅ 简历 CRUD、置顶、导出 PDF、分享、投递、面试 |
 | 招聘者 | `RecruiterController` | `/recruiter` | ✅ 企业认证、职位管理、简历接收箱、面试邀约 |
 | 管理后台 | `AdminController` | `/admin` | ✅ 仪表盘、用户、企业审核、职位、模板 |
@@ -645,11 +662,15 @@ Controller → 诊断编排器 → [缓存命中] → 直接返回
 | `privacy_blacklist` | `PrivacyBlacklist` | 屏蔽公司（防熟人） |
 | `sys_oper_log` | `SysOperLog` | 操作审计日志（`@AuditLog` 写入）✅ |
 
-### 辅助（1 张表，未建）
+### 辅助（1 张表 ✅）
 
 | 表名 | 说明 |
 | :--- | :--- |
-| `sys_dictionary` | 词库（强动词/技能词/敏感词 + 权重）—— **未建表（延后）**；当前 AI 诊断为纯规则引擎，不依赖词库 |
+| `sys_dictionary` | **数据字典**（type/code/label/sort/is_active）—— 前端下拉选项统一由后端维护（行业/专业/规模/性质/学历），`GET /common/dicts` + `/admin/dicts` CRUD；原规划「AI 常用动词词库」未实现，后续可在本表扩展 type |
+
+### 个人中心（挂 sys_user 扩展列）
+
+`sys_user` 增加 `gender` / `birth_date` / `phone` 通用个人字段；接口 `/user/profile` GET/PUT + `/user/avatar` 上传（`/uploads/**` 静态映射，`resumeplus.upload-dir` 配置）。
 
 > 完整字段定义见[项目设计文档](./线上简历编辑与诊断系统%20——%20项目设计文档.md#数据库表)
 
@@ -668,7 +689,7 @@ Controller → 诊断编排器 → [缓存命中] → 直接返回
 
 | 枚举类 | Code | Name |
 | :--- | :--- | :--- |
-| `ModuleTypeEnum` | 1/2/3/4/5 | BASIC/WORK/EDU/PROJECT/SKILL |
+| `ModuleTypeEnum` | 1/2/3/4/5/6 | BASIC/WORK/EDU/PROJECT/SKILL/CUSTOM |
 
 ### 投递与面试
 
