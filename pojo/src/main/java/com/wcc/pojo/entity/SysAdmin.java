@@ -23,7 +23,8 @@ public class SysAdmin implements Serializable {
 
     private Long userId;
 
-    private String userName;
+    /** 管理员显示名（对应表列 real_name） */
+    private String realName;
 
     private AdminTypeEnum adminType;
 

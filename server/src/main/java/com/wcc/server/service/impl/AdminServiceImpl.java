@@ -2,13 +2,23 @@ package com.wcc.server.service.impl;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
+import com.wcc.pojo.dto.AdminDTO;
 import com.wcc.pojo.dto.TemplateDTO;
+import com.wcc.pojo.entity.Applicant;
+import com.wcc.pojo.entity.Application;
 import com.wcc.pojo.entity.Company;
 import com.wcc.pojo.entity.Job;
+import com.wcc.pojo.entity.SysAdmin;
 import com.wcc.pojo.entity.SysUser;
 import com.wcc.pojo.entity.Template;
+import com.wcc.pojo.enums.AdminTypeEnum;
+import com.wcc.pojo.enums.ApplicationStatus;
+import com.wcc.pojo.enums.JobTypeEnum;
 import com.wcc.pojo.enums.RecruitmentStatusEnum;
+import com.wcc.pojo.enums.UserTypeEnum;
+import com.wcc.pojo.vo.AdminVO;
 import com.wcc.pojo.vo.DashboardVO;
 import com.wcc.pojo.vo.JobListVO;
 import com.wcc.pojo.vo.PageResult;
@@ -18,16 +28,22 @@ import com.wcc.pojo.vo.TemplateVO;
 import com.wcc.server.repository.ApplicantRepository;
 import com.wcc.server.repository.ApplicationRepository;
 import com.wcc.server.repository.CompanyRepository;
+import com.wcc.server.repository.InterviewRepository;
 import com.wcc.server.repository.JobRepository;
 import com.wcc.server.repository.RecruiterRepository;
+import com.wcc.server.repository.SysAdminRepository;
 import com.wcc.server.repository.SysUserRepository;
 import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.AdminService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,13 +59,25 @@ public class AdminServiceImpl implements AdminService {
     private final CompanyRepository companyRepository;
     private final JobRepository jobRepository;
     private final ApplicationRepository applicationRepository;
+    private final InterviewRepository interviewRepository;
     private final TemplateRepository templateRepository;
+    private final SysAdminRepository sysAdminRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public DashboardVO getDashboard() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime monthStart = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        LocalDateTime trendStart = now.toLocalDate().minusDays(13).atStartOfDay();
+
         Long pendingCompanies = companyRepository.lambdaQuery()
                 .eq(Company::getAuthStatus, (byte) 1)
                 .count();
+        Long monthNew = sysUserRepository.lambdaQuery()
+                .ge(SysUser::getCreateTime, monthStart)
+                .count();
+        Long interviews = interviewRepository.count();
+
         return DashboardVO.builder()
                 .userCount(sysUserRepository.count())
                 .applicantCount(applicantRepository.count())
@@ -58,7 +86,138 @@ public class AdminServiceImpl implements AdminService {
                 .pendingCompanyCount(pendingCompanies == null ? 0 : pendingCompanies)
                 .jobCount(jobRepository.count())
                 .applicationCount(applicationRepository.count())
+                .interviewCount(interviews == null ? 0 : interviews)
+                .monthNewUserCount(monthNew == null ? 0 : monthNew)
+                .trend(buildTrend(trendStart))
+                .jobTypeDist(buildJobTypeDist())
+                .appStatusDist(buildAppStatusDist())
+                .cityTop(buildCityTop())
+                .recentUsers(buildRecentUsers())
+                .recentApplications(buildRecentApplications())
                 .build();
+    }
+
+    // ==================== 仪表盘聚合 ====================
+
+    /** 近 14 天注册/投递趋势 */
+    private List<DashboardVO.TrendPoint> buildTrend(LocalDateTime start) {
+        LocalDate startDate = start.toLocalDate();
+        List<DashboardVO.TrendPoint> points = new ArrayList<>();
+        for (int i = 0; i < 14; i++) {
+            points.add(DashboardVO.TrendPoint.builder()
+                    .date(startDate.plusDays(i).toString())
+                    .users(0).applications(0).build());
+        }
+        Map<LocalDate, Long> userByDay = sysUserRepository.lambdaQuery()
+                .ge(SysUser::getCreateTime, start)
+                .list().stream()
+                .filter(u -> u.getCreateTime() != null)
+                .collect(Collectors.groupingBy(u -> u.getCreateTime().toLocalDate(), Collectors.counting()));
+        Map<LocalDate, Long> appByDay = applicationRepository.lambdaQuery()
+                .ge(Application::getCreateTime, start)
+                .list().stream()
+                .filter(a -> a.getCreateTime() != null)
+                .collect(Collectors.groupingBy(a -> a.getCreateTime().toLocalDate(), Collectors.counting()));
+        for (DashboardVO.TrendPoint p : points) {
+            LocalDate d = LocalDate.parse(p.getDate());
+            p.setUsers(userByDay.getOrDefault(d, 0L));
+            p.setApplications(appByDay.getOrDefault(d, 0L));
+        }
+        return points;
+    }
+
+    /** 职位类型分布 */
+    private List<DashboardVO.NameValue> buildJobTypeDist() {
+        Map<JobTypeEnum, Long> byType = jobRepository.list().stream()
+                .filter(j -> j.getJobType() != null)
+                .collect(Collectors.groupingBy(Job::getJobType, Collectors.counting()));
+        return Arrays.stream(JobTypeEnum.values())
+                .map(e -> DashboardVO.NameValue.builder()
+                        .name(e.getName()).value(byType.getOrDefault(e, 0L)).build())
+                .toList();
+    }
+
+    /** 投递状态分布 */
+    private List<DashboardVO.NameValue> buildAppStatusDist() {
+        Map<ApplicationStatus, Long> byStatus = applicationRepository.list().stream()
+                .filter(a -> a.getStatus() != null)
+                .collect(Collectors.groupingBy(Application::getStatus, Collectors.counting()));
+        return Arrays.stream(ApplicationStatus.values())
+                .map(e -> DashboardVO.NameValue.builder()
+                        .name(e.getName()).value(byStatus.getOrDefault(e, 0L)).build())
+                .toList();
+    }
+
+    /** 职位城市 TOP10 */
+    private List<DashboardVO.NameValue> buildCityTop() {
+        return jobRepository.lambdaQuery().isNotNull(Job::getCity).list().stream()
+                .filter(j -> StringUtils.hasText(j.getCity()))
+                .collect(Collectors.groupingBy(Job::getCity, Collectors.counting()))
+                .entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
+                .limit(10)
+                .map(e -> DashboardVO.NameValue.builder().name(e.getKey()).value(e.getValue()).build())
+                .toList();
+    }
+
+    /** 最新注册用户 */
+    private List<DashboardVO.RecentUser> buildRecentUsers() {
+        return sysUserRepository.lambdaQuery()
+                .orderByDesc(SysUser::getCreateTime)
+                .last("LIMIT 5")
+                .list().stream()
+                .map(u -> DashboardVO.RecentUser.builder()
+                        .id(u.getId())
+                        .username(u.getUserName())
+                        .userType(u.getUserType() == null ? null : u.getUserType().getCode())
+                        .createTime(u.getCreateTime())
+                        .build())
+                .toList();
+    }
+
+    /** 最新投递（含求职者/职位/企业） */
+    private List<DashboardVO.RecentApplication> buildRecentApplications() {
+        List<Application> apps = applicationRepository.lambdaQuery()
+                .orderByDesc(Application::getCreateTime)
+                .last("LIMIT 5")
+                .list();
+        if (apps.isEmpty()) {
+            return List.of();
+        }
+        List<Long> applicantIds = apps.stream().map(Application::getApplicantId)
+                .filter(Objects::nonNull).distinct().toList();
+        List<Long> jobIds = apps.stream().map(Application::getJobId)
+                .filter(Objects::nonNull).distinct().toList();
+
+        Map<Long, Long> appUserMap = applicantIds.isEmpty() ? Map.of()
+                : applicantRepository.listByIds(applicantIds).stream()
+                        .collect(Collectors.toMap(Applicant::getId, Applicant::getUserId, (a, b) -> a));
+        List<Job> jobs = jobIds.isEmpty() ? List.of() : jobRepository.listByIds(jobIds);
+        Map<Long, Job> jobMap = jobs.stream().collect(Collectors.toMap(Job::getId, j -> j, (a, b) -> a));
+        List<Long> companyIds = jobs.stream().map(Job::getCompanyId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> companyMap = companyIds.isEmpty() ? Map.of()
+                : companyRepository.listByIds(companyIds).stream()
+                        .collect(Collectors.toMap(Company::getId, Company::getCompanyName, (a, b) -> a));
+
+        List<Long> userIds = appUserMap.values().stream().distinct().toList();
+        Map<Long, String> userNameMap = userIds.isEmpty() ? Map.of()
+                : sysUserRepository.listByIds(userIds).stream()
+                        .collect(Collectors.toMap(SysUser::getId, SysUser::getUserName, (a, b) -> a));
+
+        return apps.stream().map(a -> {
+            Long userId = appUserMap.get(a.getApplicantId());
+            Job job = a.getJobId() == null ? null : jobMap.get(a.getJobId());
+            return DashboardVO.RecentApplication.builder()
+                    .id(a.getId())
+                    .username(userNameMap.getOrDefault(userId, ""))
+                    .jobTitle(job == null ? "" : job.getTitle())
+                    .companyName(job == null || job.getCompanyId() == null
+                            ? "" : companyMap.getOrDefault(job.getCompanyId(), ""))
+                    .status(a.getStatus() == null ? null : a.getStatus().getCode())
+                    .createTime(a.getCreateTime())
+                    .build();
+        }).toList();
     }
 
     @Override
@@ -207,6 +366,111 @@ public class AdminServiceImpl implements AdminService {
     public void deleteTemplate(Long id) {
         getTemplateOrThrow(id);
         templateRepository.removeById(id);
+    }
+
+    // ==================== 管理员管理（仅超级） ====================
+
+    @Override
+    public List<AdminVO> listAdmins() {
+        return sysAdminRepository.lambdaQuery()
+                .orderByAsc(SysAdmin::getId)
+                .list()
+                .stream()
+                .map(a -> {
+                    SysUser u = sysUserRepository.getById(a.getUserId());
+                    return AdminVO.builder()
+                            .id(a.getId())
+                            .userId(a.getUserId())
+                            .username(u == null ? null : u.getUserName())
+                            .realName(a.getRealName())
+                            .adminType(a.getAdminType() == null ? null : a.getAdminType().getCode())
+                            .createTime(u == null ? null : u.getCreateTime())
+                            .build();
+                })
+                .toList();
+    }
+
+    @Override
+    public void createAdmin(AdminDTO dto) {
+        if (!StringUtils.hasText(dto.getUsername()) || !StringUtils.hasText(dto.getPassword())) {
+            throw new BaseException("用户名和密码不能为空", 4001);
+        }
+        Integer type = dto.getAdminType();
+        if (type == null || AdminTypeEnum.fromCode(type) == null) {
+            throw new BaseException("请选择正确的管理员职能", 4001);
+        }
+        Long exist = sysUserRepository.lambdaQuery()
+                .eq(SysUser::getUserName, dto.getUsername())
+                .eq(SysUser::getIsDeleted, (byte) 0)
+                .count();
+        if (exist != null && exist > 0) {
+            throw new BaseException("用户名已存在", 4001);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        SysUser user = SysUser.builder()
+                .userName(dto.getUsername())
+                .passWord(passwordEncoder.encode(dto.getPassword()))
+                .userType(UserTypeEnum.ADMIN)
+                .status((byte) 1)
+                .createTime(now)
+                .updateTime(now)
+                .isDeleted((byte) 0)
+                .build();
+        sysUserRepository.save(user);
+        sysAdminRepository.save(SysAdmin.builder()
+                .userId(user.getId())
+                .realName(StringUtils.hasText(dto.getRealName()) ? dto.getRealName() : dto.getUsername())
+                .adminType(AdminTypeEnum.fromCode(type))
+                .isDeleted((byte) 0)
+                .build());
+    }
+
+    @Override
+    public void updateAdmin(Long id, AdminDTO dto) {
+        SysAdmin admin = getAdminOrThrow(id);
+        Integer type = dto.getAdminType();
+        if (type != null && AdminTypeEnum.fromCode(type) == null) {
+            throw new BaseException("请选择正确的管理员职能", 4001);
+        }
+        // 防止把自己从超级管理员降级锁死
+        if (type != null && type != 0 && admin.getUserId().equals(UserContext.getUserId())
+                && admin.getAdminType() != null && admin.getAdminType().getCode() == 0) {
+            throw new BaseException("不能移除自己的超级管理员身份", 4001);
+        }
+        if (type != null) {
+            admin.setAdminType(AdminTypeEnum.fromCode(type));
+        }
+        if (StringUtils.hasText(dto.getRealName())) {
+            admin.setRealName(dto.getRealName());
+        }
+        sysAdminRepository.updateById(admin);
+        // 重置密码（password 非空时）
+        if (StringUtils.hasText(dto.getPassword())) {
+            SysUser user = sysUserRepository.getById(admin.getUserId());
+            if (user != null) {
+                user.setPassWord(passwordEncoder.encode(dto.getPassword()));
+                user.setUpdateTime(LocalDateTime.now());
+                sysUserRepository.updateById(user);
+            }
+        }
+    }
+
+    @Override
+    public void deleteAdmin(Long id) {
+        SysAdmin admin = getAdminOrThrow(id);
+        if (admin.getUserId().equals(UserContext.getUserId())) {
+            throw new BaseException("不能删除自己的账号", 4001);
+        }
+        sysAdminRepository.removeById(admin.getId());
+        sysUserRepository.removeById(admin.getUserId());
+    }
+
+    private SysAdmin getAdminOrThrow(Long id) {
+        SysAdmin admin = sysAdminRepository.getById(id);
+        if (admin == null || admin.getIsDeleted() == 1) {
+            throw new BaseException("管理员不存在", 404);
+        }
+        return admin;
     }
 
     // ==================== 内部方法 ====================

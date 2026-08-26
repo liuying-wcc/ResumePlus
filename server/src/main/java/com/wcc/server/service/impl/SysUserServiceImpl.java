@@ -7,11 +7,13 @@ import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.dto.UserProfileUpdateDTO;
+import com.wcc.pojo.entity.SysAdmin;
 import com.wcc.pojo.entity.SysUser;
 import com.wcc.pojo.enums.UserTypeEnum;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.UserProfileVO;
+import com.wcc.server.mapper.SysAdminMapper;
 import com.wcc.server.mapper.SysUserMapper;
 import com.wcc.server.security.JwtUtils;
 import com.wcc.server.service.SysUserService;
@@ -51,6 +53,7 @@ public class SysUserServiceImpl implements SysUserService {
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
     private final SysUserMapper sysUserMapper;
+    private final SysAdminMapper sysAdminMapper;
     private final PasswordEncoder passwordEncoder;
 
     private static final String CAPTCHA_REDIS_KEY = "captcha:";
@@ -117,6 +120,7 @@ public class SysUserServiceImpl implements SysUserService {
                 .userName(sysUser.getUserName())
                 .avatar(sysUser.getAvatar())
                 .userType(sysUser.getUserType().getCode())
+                .adminType(loadAdminType(sysUser))
                 .build();
     }
 
@@ -299,5 +303,17 @@ public class SysUserServiceImpl implements SysUserService {
             case 3 -> "ADMIN";
             default -> throw new IllegalArgumentException("未知用户类型: " + code);
         };
+    }
+
+    /** 管理员登录时加载职能类型（sys_admin.admin_type），非管理员返回 null */
+    private Integer loadAdminType(SysUser user) {
+        if (user.getUserType() == null || user.getUserType().getCode() != 3) {
+            return null;
+        }
+        SysAdmin admin = sysAdminMapper.selectOne(
+                new LambdaQueryWrapper<SysAdmin>()
+                        .eq(SysAdmin::getUserId, user.getId())
+                        .eq(SysAdmin::getIsDeleted, (byte) 0));
+        return admin == null || admin.getAdminType() == null ? null : admin.getAdminType().getCode();
     }
 }

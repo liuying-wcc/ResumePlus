@@ -156,7 +156,7 @@ ResumePlus/                              # Maven 根项目（pom）
 │               ├── SysUserServiceImpl.java
 │               └── ...
 │
-└── 线上简历编辑与诊断系统 —— 项目设计文档.md   # 完整项目设计文档
+└── ../docs/设计/项目设计文档.md              # 完整项目设计文档（docs/ 目录）
 ```
 
 ### 分层调用链路
@@ -672,7 +672,7 @@ Controller → 诊断编排器 → [缓存命中] → 直接返回
 
 `sys_user` 增加 `gender` / `birth_date` / `phone` 通用个人字段；接口 `/user/profile` GET/PUT + `/user/avatar` 上传（`/uploads/**` 静态映射，`resumeplus.upload-dir` 配置）。
 
-> 完整字段定义见[项目设计文档](./线上简历编辑与诊断系统%20——%20项目设计文档.md#数据库表)
+> 完整字段定义见[项目设计文档](../docs/设计/项目设计文档.md#数据库表)
 
 ---
 

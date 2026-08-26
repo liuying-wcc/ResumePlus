@@ -215,9 +215,12 @@ Spring Security + JWT，无状态认证。
 
 ## 管理后台
 
-- `AdminService`：仪表盘统计 + 用户冻结/解冻（status 0/1，冻结后登录被拦截）+ 全站职位下架 + 模板 CRUD
-- 端点：`/admin/dashboard`、`/admin/users[/{id}/status]`、`/admin/jobs[/{id}/status]`、`/admin/templates` CRUD
-- 管理员账号：SQL 种子 `admin` / `Admin@123`（`sql/schema_phase7.sql`）
+- `AdminService`：仪表盘统计 + 用户冻结/解冻（status 0/1，冻结后登录被拦截）+ 全站职位下架 + 模板 CRUD + **管理员管理**
+- 端点：`/admin/dashboard`、`/admin/users[/{id}/status]`、`/admin/jobs[/{id}/status]`、`/admin/templates` CRUD、`/admin/admins` CRUD
+- 管理员账号：SQL 种子 `admin` / `Admin@123`（`sql/schema_phase7.sql`）+ `sql/schema_admin.sql` 关联为超级管理员
+- **管理员职能（sys_admin.admin_type）**：0超级/1运营/2审核/3数据分析师；登录返回 `LoginVO.adminType`；端点用 `@RequireAdminType({...})` 注解 + AOP 校验（`RequireAdminTypeAspect`，超级恒放行，越权抛 403）
+  - 超级(0)：全部 + 管理员管理；运营(1)：用户/模板/字典；审核(2)：企业/职位；数据分析师(3)：仅仪表盘
+- **仪表盘（DashboardVO 已扩展）**：KPI 卡片 + 近14天注册/投递趋势 + 职位类型/投递状态分布 + 职位城市 TOP + 最新注册用户 + 最新投递（前端 ECharts 渲染）
 - 延后项：AI 常用动词词库（sys_dictionary 已建为数据字典，词库类型待扩展）、订单流水（阶段九后）
 
 ## 消息通知
@@ -267,9 +270,9 @@ cd server && mvn spring-boot:run           # 启动（端口 8080）
 
 | 变更类型 | 需同步的文档 |
 |:---|:---|
-| API 接口新增/修改 | `ResumePlus API 文档.md` |
-| Redis Key 新增/修改 | `ResumePlus API 文档.md` — 附录 Redis Key 一览 |
-| 请求/响应字段变更 | `ResumePlus API 文档.md` — 对应接口的请求体/响应体说明 |
-| 枚举值变更 | `在线简历编辑与诊断系统 —— 项目设计文档.md` — 枚举值速查 |
-| 数据库表变更 | `在线简历编辑与诊断系统 —— 项目设计文档.md` — 数据库表章节 |
-| 认证流程变更 | `ResumePlus API 文档.md` — JWT Token 结构 + 执行顺序
+| API 接口新增/修改 | `../docs/设计/API 文档.md` |
+| Redis Key 新增/修改 | `../docs/设计/API 文档.md` — 附录 Redis Key 一览 |
+| 请求/响应字段变更 | `../docs/设计/API 文档.md` — 对应接口的请求体/响应体说明 |
+| 枚举值变更 | `../docs/设计/项目设计文档.md` — 枚举值速查 |
+| 数据库表变更 | `../docs/设计/项目设计文档.md` — 数据库表章节 |
+| 认证流程变更 | `../docs/设计/API 文档.md` — JWT Token 结构 + 执行顺序
