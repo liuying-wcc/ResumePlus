@@ -30,9 +30,11 @@ public class LogInterceptor implements HandlerInterceptor {
     private static final ThreadLocal<String> requestIdLocal = new ThreadLocal<>();
 
     @Override
-    public boolean preHandle(@NonNull HttpServletRequest request,
-                             @NonNull HttpServletResponse response,
-                             @NonNull Object handler) {
+    public boolean preHandle(
+            @NonNull HttpServletRequest request,
+            @NonNull HttpServletResponse response,
+            @NonNull Object handler
+    ) {
         // 1. 请求计数
         long requestId = requestCounter.incrementAndGet();
         requestIdLocal.set(String.valueOf(requestId));

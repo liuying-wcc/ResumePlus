@@ -15,15 +15,16 @@ import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
 import com.wcc.pojo.vo.UserProfileVO;
+import com.wcc.server.config.properties.ResumePlusProperties;
 import com.wcc.server.mapper.SysAdminMapper;
 import com.wcc.server.mapper.SysUserMapper;
 import com.wcc.server.security.JwtUtils;
+import com.wcc.server.security.LoginUser;
 import com.wcc.server.security.RefreshTokenSessionService;
 import com.wcc.server.security.TokenBlacklistService;
 import com.wcc.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -61,14 +62,11 @@ public class SysUserServiceImpl implements SysUserService {
     private final SysUserMapper sysUserMapper;
     private final SysAdminMapper sysAdminMapper;
     private final PasswordEncoder passwordEncoder;
+    private final ResumePlusProperties resumePlusProperties;
 
     private static final String CAPTCHA_REDIS_KEY = "captcha:";
     private static final long CAPTCHA_EXPIRE_SECONDS = 300;
     private static final Set<String> ALLOWED_AVATAR_EXT = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp");
-
-    /** 文件上传根目录（application.yml 配置，Linux 部署用绝对路径） */
-    @Value("${resumeplus.upload-dir:./uploads}")
-    private String uploadDir;
 
     @Override
     public CaptchaVO generateCaptcha() {
@@ -104,18 +102,16 @@ public class SysUserServiceImpl implements SysUserService {
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword()));
+                    new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword())
+            );
         } catch (BadCredentialsException e) {
             throw new BaseException("用户名或密码错误", 4001);
         }
 
-        Long userId = Long.valueOf(authentication.getName());
-        SysUser sysUser = sysUserMapper.selectById(userId);
-        if (sysUser == null) {
-            throw new BaseException("用户不存在", 500);
-        }
+        LoginUser loginUser = (LoginUser) authentication.getPrincipal();
+        Long userId = loginUser.getUserId();
 
-        String roleName = roleCodeToName(sysUser.getUserType().getCode());
+        String roleName = roleCodeToName(loginUser.getUserType().getCode());
         TokenVO tokens = issueTokenPair(userId, roleName);
 
         log.info("登录成功: userId={}, role={}", userId, roleName);
@@ -123,10 +119,10 @@ public class SysUserServiceImpl implements SysUserService {
                 .token(tokens.getToken())
                 .refreshToken(tokens.getRefreshToken())
                 .userId(userId)
-                .userName(sysUser.getUserName())
-                .avatar(sysUser.getAvatar())
-                .userType(sysUser.getUserType().getCode())
-                .adminType(loadAdminType(sysUser))
+                .userName(loginUser.getUsername())
+                .avatar(loginUser.getAvatar())
+                .userType(loginUser.getUserType().getCode())
+                .adminType(loadAdminType(userId, loginUser.getUserType()))
                 .build();
     }
 
@@ -316,7 +312,7 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BaseException("仅支持 jpg/png/gif/webp 图片", 4001);
         }
         try {
-            Path dir = Paths.get(uploadDir, "avatar");
+            Path dir = Paths.get(resumePlusProperties.getUploadDir(), "avatar");
             Files.createDirectories(dir);
             // 文件名带时间戳，重新上传不覆盖旧文件、可绕过缓存
             String filename = userId + "_" + System.currentTimeMillis() + ext;
@@ -360,13 +356,13 @@ public class SysUserServiceImpl implements SysUserService {
     }
 
     /** 管理员登录时加载职能类型（sys_admin.admin_type），非管理员返回 null */
-    private Integer loadAdminType(SysUser user) {
-        if (user.getUserType() == null || user.getUserType().getCode() != 3) {
+    private Integer loadAdminType(Long userId, UserTypeEnum userType) {
+        if (userType != UserTypeEnum.ADMIN) {
             return null;
         }
         SysAdmin admin = sysAdminMapper.selectOne(
                 new LambdaQueryWrapper<SysAdmin>()
-                        .eq(SysAdmin::getUserId, user.getId())
+                        .eq(SysAdmin::getUserId, userId)
                         .eq(SysAdmin::getIsDeleted, (byte) 0));
         return admin == null || admin.getAdminType() == null ? null : admin.getAdminType().getCode();
     }

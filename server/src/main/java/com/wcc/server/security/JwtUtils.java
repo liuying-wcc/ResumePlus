@@ -1,8 +1,8 @@
 package com.wcc.server.security;
 
+import com.wcc.server.config.properties.JwtProperties;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
@@ -22,13 +22,10 @@ public class JwtUtils {
     private final long expiration;
     private final long refreshExpiration;
 
-    public JwtUtils(
-            @Value("${jwt.secret}") String secret,
-            @Value("${jwt.expiration:7200000}") long expiration,
-            @Value("${jwt.refresh-expiration:604800000}") long refreshExpiration) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        this.expiration = expiration;
-        this.refreshExpiration = refreshExpiration;
+    public JwtUtils(JwtProperties properties) {
+        this.key = Keys.hmacShaKeyFor(properties.getSecret().getBytes(StandardCharsets.UTF_8));
+        this.expiration = properties.getExpiration();
+        this.refreshExpiration = properties.getRefreshExpiration();
     }
 
     /**

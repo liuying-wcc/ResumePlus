@@ -1,10 +1,14 @@
 package com.wcc.server;
 
+import com.wcc.server.config.properties.JwtProperties;
+import com.wcc.server.config.properties.ResumePlusProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 @SpringBootApplication
+@EnableConfigurationProperties({JwtProperties.class, ResumePlusProperties.class})
 @MapperScan("com.wcc.server.mapper")
 public class ServerApplication {
 

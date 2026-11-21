@@ -1,7 +1,7 @@
 package com.wcc.server.config;
 
+import com.wcc.server.config.properties.ResumePlusProperties;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -18,9 +18,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final LogInterceptor logInterceptor;
 
-    /** 文件上传根目录（与 SysUserServiceImpl 同一配置项） */
-    @Value("${resumeplus.upload-dir:./uploads}")
-    private String uploadDir;
+    private final ResumePlusProperties resumePlusProperties;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -36,6 +34,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         // 头像等上传文件访问：/uploads/** → 磁盘 uploads 目录
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations(Paths.get(uploadDir).toAbsolutePath().toUri().toString());
+                .addResourceLocations(Paths.get(resumePlusProperties.getUploadDir()).toAbsolutePath().toUri().toString());
     }
 }

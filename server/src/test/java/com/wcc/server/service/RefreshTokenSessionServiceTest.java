@@ -2,6 +2,7 @@ package com.wcc.server.service;
 
 import com.wcc.common.exception.BaseException;
 import com.wcc.pojo.vo.TokenVO;
+import com.wcc.server.config.properties.JwtProperties;
 import com.wcc.server.security.JwtUtils;
 import com.wcc.server.security.RefreshTokenSessionService;
 import org.junit.jupiter.api.*;
@@ -23,10 +24,17 @@ class RefreshTokenSessionServiceTest {
     private LettuceConnectionFactory factory;
     private StringRedisTemplate redis;
     private RefreshTokenSessionService sessions;
-    private final JwtUtils jwt = new JwtUtils("test-only-secret-with-at-least-32-bytes-for-hmac", 120_000, 120_000);
+    private final JwtUtils jwt = createJwtUtils();
     private final Set<String> jtis = ConcurrentHashMap.newKeySet();
     private Long userId;
 
+    private static JwtUtils createJwtUtils() {
+        JwtProperties properties = new JwtProperties();
+        properties.setSecret("test-only-secret-with-at-least-32-bytes-for-hmac");
+        properties.setExpiration(120_000);
+        properties.setRefreshExpiration(120_000);
+        return new JwtUtils(properties);
+    }
     @BeforeAll
     void connect() {
         factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("TEST_REDIS_PORT")));

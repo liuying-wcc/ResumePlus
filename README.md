@@ -26,6 +26,23 @@
 | JSON | FastJSON2 | 2.0.48 | 高性能序列化 |
 | PDF 渲染 | Playwright | — | 服务端无头浏览器，A4 标准 PDF |
 
+## 应用配置
+
+自定义配置使用 `@ConfigurationProperties` 属性类，在 `ServerApplication` 中通过
+`@EnableConfigurationProperties` 注册，业务类通过构造方法注入使用。
+
+| 属性类 | 配置项 | 默认值 / 来源 |
+| :--- | :--- | :--- |
+| `JwtProperties` | `jwt.secret` | 各环境配置提供；生产环境使用 `JWT_SECRET` |
+| `JwtProperties` | `jwt.expiration` | `7200000` 毫秒（2 小时）；生产环境可用 `JWT_EXPIRATION` 覆盖 |
+| `JwtProperties` | `jwt.refresh-expiration` | `604800000` 毫秒（7 天）；生产环境可用 `JWT_REFRESH_EXPIRATION` 覆盖 |
+| `ResumePlusProperties` | `resumeplus.upload-dir` | `./uploads`；可用 `UPLOAD_DIR` 覆盖 |
+| `ResumePlusProperties.Export` | `resumeplus.export.print-page-url` | `application.yml` 提供 `http://localhost:5173/print/resume`；可用 `RESUME_PRINT_PAGE_URL` 覆盖 |
+
+属性类位于 `server/src/main/java/com/wcc/server/config/properties/`。
+上传服务和 Web MVC 静态资源映射共用 `ResumePlusProperties` 中的上传目录。
+打印页面地址为必需配置，缺失时导出服务创建失败。
+
 ---
 
 ## 📁 项目目录结构

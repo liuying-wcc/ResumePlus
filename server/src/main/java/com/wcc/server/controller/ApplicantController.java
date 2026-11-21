@@ -58,9 +58,7 @@ public class ApplicantController {
      * 简历列表（分页）
      */
     @GetMapping("/resumes")
-    public Result<PageResult<ResumeListVO>> listResumes(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size) {
+    public Result<PageResult<ResumeListVO>> listResumes(@RequestParam(defaultValue = "1") int page,@RequestParam(defaultValue = "10") int size) {
         Long userId = UserContext.getUserId();
         return Result.ok(resumeService.listResumes(userId, page, size));
     }

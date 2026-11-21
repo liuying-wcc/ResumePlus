@@ -12,14 +12,14 @@ import com.wcc.common.exception.BaseException;
 import com.wcc.pojo.entity.Resume;
 import com.wcc.pojo.entity.ResumeContent;
 import com.wcc.pojo.entity.Template;
+import com.wcc.server.config.properties.ResumePlusProperties;
 import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.ResumeExportService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.Assert;
 
 import java.util.HashMap;
 import java.util.List;
@@ -31,7 +31,6 @@ import java.util.Map;
  * 前置条件：由管理员提前安装 Chromium 无头浏览器，业务请求禁止自动下载。
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ResumeExportServiceImpl implements ResumeExportService {
 
@@ -40,8 +39,21 @@ public class ResumeExportServiceImpl implements ResumeExportService {
     private final TemplateRepository templateRepository;
     private final ObjectMapper objectMapper;
 
-    @Value("${resumeplus.export.print-page-url}")
-    private String printPageUrl;
+    private final ResumePlusProperties resumePlusProperties;
+
+    public ResumeExportServiceImpl(ResumeRepository resumeRepository,
+                                   ResumeContentRepository resumeContentRepository,
+                                   TemplateRepository templateRepository,
+                                   ObjectMapper objectMapper,
+                                   ResumePlusProperties resumePlusProperties) {
+        Assert.notNull(resumePlusProperties.getExport().getPrintPageUrl(),
+                "resumeplus.export.print-page-url must be configured");
+        this.resumeRepository = resumeRepository;
+        this.resumeContentRepository = resumeContentRepository;
+        this.templateRepository = templateRepository;
+        this.objectMapper = objectMapper;
+        this.resumePlusProperties = resumePlusProperties;
+    }
 
     @Override
     public byte[] exportPdf(Long resumeId, Long userId) {
@@ -95,7 +107,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                 page.setDefaultTimeout(30_000);
                 page.setViewportSize(794, 1123);
                 page.emulateMedia(new Page.EmulateMediaOptions().setMedia(Media.PRINT));
-                var response = page.navigate(printPageUrl);
+                var response = page.navigate(resumePlusProperties.getExport().getPrintPageUrl());
                 if (response == null || !response.ok()) {
                     throw new BaseException("PDF 打印页面不可用，请联系管理员检查前端部署", 503);
                 }

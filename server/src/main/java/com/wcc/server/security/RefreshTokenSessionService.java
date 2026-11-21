@@ -71,8 +71,7 @@ public class RefreshTokenSessionService {
     }
 
     private TokenVO tokenPair(Long userId, String role) {
-        return new TokenVO(jwtUtils.generateAccessToken(userId, role),
-                jwtUtils.generateRefreshToken(userId, role));
+        return new TokenVO(jwtUtils.generateAccessToken(userId, role),jwtUtils.generateRefreshToken(userId, role));
     }
 
     private long remainingMillis(TokenVO tokens) {

@@ -5,7 +5,6 @@ import com.wcc.pojo.entity.SysUser;
 import com.wcc.server.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -25,11 +24,12 @@ public class UserDetailsServiceImpl implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        // 1. 从数据库查询用户（支持用户名或手机号登录）
+        // 1. 从数据库按用户名查询用户
         SysUser sysUser = sysUserMapper.selectOne(
                 new LambdaQueryWrapper<SysUser>()
                         .eq(SysUser::getUserName, username)
-                        .eq(SysUser::getIsDeleted, (byte) 0));
+                        .eq(SysUser::getIsDeleted, (byte) 0)
+        );
         if (sysUser == null) {
             throw new UsernameNotFoundException("用户不存在: " + username);
         }
@@ -47,10 +47,14 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         else if (typeCode == 3) roleName = "ADMIN";
         else throw new UsernameNotFoundException("未知用户类型");
 
-        // 4. 构建 UserDetails（使用 username 字段存储 userId）
-        return User.withUsername(String.valueOf(sysUser.getId()))
-                .password(sysUser.getPassWord())
-                .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + roleName)))
-                .build();
+        // 4. 保留登录需要的用户信息，认证成功后无需再次查询用户表
+        return new LoginUser(
+                sysUser.getId(),
+                sysUser.getUserName(),
+                sysUser.getPassWord(),
+                sysUser.getAvatar(),
+                sysUser.getUserType(),
+                List.of(new SimpleGrantedAuthority("ROLE_" + roleName))
+        );
     }
 }

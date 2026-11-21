@@ -2,6 +2,7 @@ package com.wcc.server.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.exception.BaseException;
+import com.wcc.server.config.properties.ResumePlusProperties;
 import com.wcc.server.service.impl.ResumeExportServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +20,12 @@ class ResumeExportServiceImplTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void missingPrintPageConfigurationPreventsServiceCreation() {
+        assertThrows(IllegalArgumentException.class, () -> new ResumeExportServiceImpl(
+                null, null, null, new ObjectMapper(), new ResumePlusProperties()));
+    }
 
     @Test
     void missingBrowserFailsWithoutDownloadingEvenWhenEnvironmentAllowsDownloads() throws Exception {
@@ -50,9 +57,11 @@ class ResumeExportServiceImplTest {
 
     public static class Probe {
         public static void main(String[] args) {
-            ResumeExportServiceImpl service = new ResumeExportServiceImpl(null, null, null, new ObjectMapper());
-            ReflectionTestUtils.setField(service, "printPageUrl",
+            ResumePlusProperties properties = new ResumePlusProperties();
+            properties.getExport().setPrintPageUrl(
                     System.getProperty("resume.printPageUrl", "http://localhost:5173/print/resume"));
+            ResumeExportServiceImpl service = new ResumeExportServiceImpl(
+                    null, null, null, new ObjectMapper(), properties);
             Map<String, Object> payload = Map.of("modules", Map.of("1", Map.of("name", "PDF check")));
             if (args.length > 0 && "installed".equals(args[0])) {
                 byte[] pdf = ReflectionTestUtils.invokeMethod(service, "renderPdf", payload);
