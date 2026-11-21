@@ -24,7 +24,7 @@ public class SysDictionary implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    /** 字典类型编码（industry / major / company_scale / company_type / degree / job_degree） */
+    /** 字典类型编码（industry / major / company_scale / company_type / degree / study_type / job_degree） */
     private String type;
 
     /** 字典类型名称（展示用） */

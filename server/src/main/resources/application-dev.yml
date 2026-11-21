@@ -35,4 +35,7 @@ mybatis-plus:
 # JWT 配置（开发环境）
 jwt:
   secret: ${JWT_SECRET:}
-  expiration: 86400000
+  # Access Token 有效期：2h（过期后由前端用 Refresh Token 静默刷新）
+  expiration: 7200000
+  # Refresh Token 有效期：7 天
+  refresh-expiration: 604800000

@@ -13,8 +13,11 @@ import java.io.Serializable;
 @AllArgsConstructor
 public class LoginVO implements Serializable {
 
-    /** JWT Token */
+    /** JWT Access Token（有效期 2h，日常请求携带） */
     private String token;
+
+    /** JWT Refresh Token（有效期 7 天，仅用于 POST /auth/refresh 换新 token） */
+    private String refreshToken;
 
     /** 用户 ID */
     private Long userId;

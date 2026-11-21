@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -33,10 +32,8 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
-    private final StringRedisTemplate stringRedisTemplate;
+    private final TokenBlacklistService tokenBlacklistService;
     private final ObjectMapper objectMapper;
-
-    private static final String BLACKLIST_PREFIX = "auth:blacklist:";
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -49,27 +46,39 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
             try {
-                // 1. 检查 Redis 黑名单
-                String jti = jwtUtils.getJtiFromToken(token);
-                Boolean isBlacklisted = stringRedisTemplate.hasKey(BLACKLIST_PREFIX + jti);
-                if (Boolean.TRUE.equals(isBlacklisted)) {
-                    log.warn("Token 已被加入黑名单, jti={}", jti);
-                    writeUnauthorized(response, "Token 已失效，请重新登录");
-                    return;
+                // 1. 拒绝 Refresh Token 充当 Access Token（typ=refresh 只能作为 /auth/refresh 的请求体凭证）
+                if (jwtUtils.isRefreshToken(token)) {
+                    log.warn("Refresh Token 被用于普通请求，已拒绝: jti={}", jwtUtils.getJtiFromToken(token));
+                    SecurityContextHolder.clearContext();
+                } else {
+                    String jti = jwtUtils.getJtiFromToken(token);
+                    boolean blacklisted = tokenBlacklistService.isBlacklisted(jti);
+
+                    // 2. 黑名单拦截（仅受保护路径）。/auth/** 认证接口各自校验请求体里的凭证
+                    //    （refresh 校验 Refresh Token），不能因请求头携带已拉黑的旧 Access Token 而 401，
+                    //    否则登出/改密后 refresh 与 logout 接口本身不可达。
+                    if (blacklisted && !request.getRequestURI().startsWith("/auth/")) {
+                        log.warn("Token 已被加入黑名单, jti={}", jti);
+                        writeUnauthorized(response, "Token 已失效，请重新登录");
+                        return;
+                    }
+
+                    if (!blacklisted) {
+                        // 3. 有效 token：解析用户信息
+                        Long userId = jwtUtils.getUserIdFromToken(token);
+                        String role = jwtUtils.getRoleFromToken(token);
+
+                        // 4. 设置 Spring Security 上下文
+                        SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(userId, null, List.of(authority));
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+
+                        // 5. 设置 UserContext（ThreadLocal 传递 userId）
+                        UserContext.setUserId(userId);
+                    }
+                    // 黑名单 token 访问 /auth/**：按匿名放行（token 已注销，不设置认证上下文）
                 }
-
-                // 2. 解析用户信息
-                Long userId = jwtUtils.getUserIdFromToken(token);
-                String role = jwtUtils.getRoleFromToken(token);
-
-                // 3. 设置 Spring Security 上下文
-                SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(userId, null, List.of(authority));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-
-                // 4. 设置 UserContext（ThreadLocal 传递 userId）
-                UserContext.setUserId(userId);
 
             } catch (Exception e) {
                 log.warn("JWT 解析失败: {}", e.getMessage());

@@ -45,21 +45,24 @@ MySQL / Redis
 - Repository 通过继承 `ServiceImpl<M, T>` 获得通用 CRUD
 - JSON 字段通过 `@TableField(typeHandler = JacksonTypeHandler.class)` + 实体 `@TableName(autoResultMap = true)` 自动序列化/反序列化
   - 结构化 JSON（模板样式等）：对应 `Config` 类（如 `ResumeStyleConfig`、`CustomStyleConfig`）
-  - 任意结构 JSON（`resume_content.module_data`）：用 `Map<String, Object>`，因为 5 种模块 schema 由前端驱动、结构不同
+  - 任意结构 JSON（`resume_content.module_data`）：用 `Map<String, Object>`，因为各模块 schema 由前端驱动、结构不同
 
 ## 认证体系
 
-Spring Security + JWT，无状态认证。
+Spring Security + JWT 双 Token（Access 2h + Refresh 7d，轮换签发）。
 
 - `SecurityConfig`: 配置过滤器链、URL 权限、无状态会话、密码编码器
-- `JwtAuthenticationFilter`: 每个请求拦截 → 解析 JWT → 注入 SecurityContext
+- `JwtAuthenticationFilter`: 每个请求拦截 → 校验 typ（拒绝 Refresh 充当 Access）→ 黑名单校验（仅受保护路径，/auth/** 认证接口各自校验请求体凭证）→ 注入 SecurityContext
+- `JwtUtils`: `generateAccessToken` / `generateRefreshToken`（typ claim 区分）
+- `TokenBlacklistService`: 黑名单写入（登出/改密 revoke）与查询的统一收口
+- 登录/注册返回双 Token；`/auth/refresh` 轮换换新（`DEL auth:refresh:{jti}` 原子抢占 + 30s 宽限键兜底多标签页并发）；`/auth/logout` 拉黑 Access + 删当前设备会话；改密码踢掉所有设备会话
 - `UserContext`（`ThreadLocal`）: Service 层通过 `UserContext.getUserId()` 获取当前用户
 - 三角色 RBAC：`ROLE_ADMIN` / `ROLE_RECRUITER` / `ROLE_APPLICANT`
 
 ### 路径权限
 
 ```
-/auth/**        → permitAll()
+/auth/**        → permitAll()（refresh/logout 各自校验请求体中的 Refresh Token）
 /common/**      → permitAll()
 /admin/**       → hasRole("ADMIN")
 /recruiter/**   → hasRole("RECRUITER")
@@ -103,12 +106,12 @@ Spring Security + JWT，无状态认证。
 内容与展示分离：`resume_content`（JSON 数据）→ `template.config_json`（CSS 变量）→ 前端渲染 / Playwright PDF
 
 6 个模块类型（`ModuleTypeEnum`）：
-1. **BASIC** - 基础信息（name, title, phone, email, location, summary, intent{status,city,position,salary} 等）
-2. **WORK** - 工作经历（company, position, startDate, endDate, achievements[] 等）
-3. **EDU** - 教育信息（school, major, degree, gpa(富文本HTML) 等）
-4. **PROJECT** - 项目经历（name, role, techStack[], highlights[] 等）
+1. **BASIC** - 基础信息（name, phone, email, location, intent{status,city,position,salary} 等）
+2. **WORK** - 工作经历（company, position, startDate, endDate, description(富文本HTML) 等）
+3. **EDU** - 教育信息（items[] 包含 school, major, degree, studyType, startDate, endDate；模块根级 honors 为全部教育记录共用的荣誉奖项富文本）
+4. **PROJECT** - 项目经历（name, role, url, description(富文本HTML), highlights[] 等）
 5. **SKILL** - 专业技能（category, skills[{name, level}] 等）
-6. **CUSTOM** - 自定义区块（items[] → { title, content(富文本HTML) }，可加证书/语言/爱好等）
+6. **CUSTOM** - 自定义模块（items[] → { title, content(富文本HTML) }，可加证书/语言/爱好等）
 
 ## 统一响应格式
 
@@ -148,8 +151,13 @@ Spring Security + JWT，无状态认证。
 | `msg:stream:{conversationId}` | List | 最近 50 条消息 | LTRIM |
 | `msg:online:{userId}` | String | 在线状态 | 30s |
 | `captcha:{uuid}` | String | 验证码 | 5min |
+| `auth:blacklist:{jti}` | String | Access Token 黑名单（登出/改密） | Token 剩余有效期 |
+| `auth:refresh:{refreshJti}` | String | 每设备 Refresh Token 会话 | 7天 |
+| `auth:sessions:{userId}` | Set | 用户全部设备会话集合（改密踢全部） | 7天（滚动续期） |
+| `auth:refresh-grace:{旧refreshJti}` | String | 轮换宽限（多标签页并发刷新兜底） | 30s |
 | `rate:login:{ip}` | String | 登录限流 | 60s |
 | `rate:register:{ip}` | String | 注册限流 | 1h |
+| `rate:refresh:{ip}` | String | 刷新 Token 限流 | 60s |
 | `diagnosis:{resumeId}` | String | AI 诊断缓存 | 24h |
 | `view:resume-daily:{recruiterId}:{yyyyMMdd}` | String | 招聘者每日查看简历计数（权益 dailyResumeLimit） | 1天 |
 
@@ -162,7 +170,7 @@ Spring Security + JWT，无状态认证。
 
 ## PDF 导出
 
-`ResumeExportService`（Playwright 无头 Chromium）：查询 resume + content + template → 构建内联 HTML（模板 configJson → CSS 变量 + **layoutType 三种布局**）→ 打印 A4 PDF → 返回流。已支持：求职意向、CUSTOM 自定义模块、富文本净化（`richText` 移除 script/on* 属性）。
+`ResumeExportService`（Playwright 无头 Chromium）：查询 resume + content + template → 构建内联 HTML（模板 configJson → CSS 变量 + **layoutType 三种布局**）→ 打印 A4 PDF → 返回流。已支持：求职意向、CUSTOM 自定义模块、教育经历内部荣誉、工作与项目描述富文本。`ResumeRichText` 按标签与格式白名单净化，保留列表、对齐、缩进和安全链接。AI 诊断本轮未调整。
 
 - 前置条件：`playwright install chromium`（Linux 部署用官方镜像 `mcr.microsoft.com/playwright`）
 - 依赖：`com.microsoft.playwright:playwright:1.60.0`
@@ -250,7 +258,7 @@ Spring Security + JWT，无状态认证。
 - **接口限流**：`@RateLimit(key, limit, window)` + AOP + Redis INCR/TTL；key 支持 `{ip}`/`{userId}` 占位；应用于登录（5次/60s）、注册（5次/60s）
 - **敏感词过滤**：`SensitiveWordFilter`（DFA 字典树），消息发送时 content 过滤为 `***`，词库内置可扩展
 - **操作审计**：`@AuditLog("描述")` + AOP 写 `sys_oper_log`（登录/支付/管理操作）
-- **登录态失效统一处理**：Token 缺失/过期/黑名单 → HTTP 401（`AuthenticationEntryPointImpl` / `JwtAuthenticationFilter.writeUnauthorized`）；业务抛 `BaseException(code=401)` 由 `GlobalExceptionHandler` 也映射为 HTTP 401。前端 axios 拦截器识别 HTTP 401 或 body code=401 → 登出 + 弹窗 + 跳登录
+- **登录态失效统一处理**：Token 缺失/过期/黑名单 → HTTP 401（`AuthenticationEntryPointImpl` / `JwtAuthenticationFilter.writeUnauthorized`，黑名单拦截仅受保护路径）；业务抛 `BaseException(code=401)` 由 `GlobalExceptionHandler` 也映射为 HTTP 401。前端 axios 拦截器识别 HTTP 401 或 body code=401 → 先用 Refresh Token 静默刷新并重放原请求（仅 `/auth/*` 自身的 401 不刷新）；刷新失败才登出 + 弹窗 + 跳登录
 - 依赖：`spring-boot-starter-aop`；日志拦截器已做密码/Token 脱敏
 - 前端角色守卫：按路径前缀（/admin→3、/recruiter→2、/applicant→1）拦截越权访问
 

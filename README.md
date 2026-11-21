@@ -459,12 +459,21 @@ UserContext.remove();
 用户点击导出 → Vue → POST /applicant/resumes/{id}/export
   → 后端查询简历数据 + 模板配置
   → Playwright 启动 Chromium
-     → 渲染 HTML + 注入数据 + 应用 CSS（支持 layoutType 三种布局 + CUSTOM 模块 + 求职意向）
+     → 打开前端 /print/resume，注入已通过归属校验的模块数据与模板配置
+     → 复用 ResumeRender.vue，等待 Vue、字体和图片加载完成
      → 打印 A4 PDF
   → 返回 PDF 下载
 ```
 
-> 富文本字段（`gpa` / CUSTOM `content`）导出时经 `richText` 净化（移除 script/iframe/on* 属性）。
+> 预览与导出共用 `ResumeRender.vue` / `ResumeSections.vue` 及前端富文本净化逻辑，后端不再拼接第二套简历 HTML/CSS。打印页本身不公开查询简历数据。
+
+### 打印页面部署
+
+- 本地默认访问 `http://localhost:5173/print/resume`，导出时需要启动前端。
+- 生产环境设置 `RESUME_PRINT_PAGE_URL` 为后端服务器可访问的前端打印页地址，例如 `https://resume.example.com/print/resume`。部署在子目录时，地址应包含该目录。
+- 前端静态托管需将打印页路径回退到 `index.html`，并保证对应 JS/CSS 资源可访问。
+- 后端 Chromium 与用户浏览器需能加载同一字体；跨系统部署建议在模板中使用随前端托管的 Web 字体，避免系统字体回退导致换行变化。
+- 保留既有自动分页行为；连续长简历的屏幕预览尚未模拟 PDF 的逐页分页。
 
 ### 分页 CSS
 
@@ -764,7 +773,22 @@ mvn spring-boot:run
 # 文档: http://localhost:8080/doc.html
 ```
 
+PDF 导出只使用 Chromium 无头浏览器。应用不会自动下载浏览器，缺失或无法启动时直接返回服务不可用错误。
+请由管理员在部署阶段、使用运行后端的同一系统用户，在 `server` 目录中手动执行：
+
+```bash
+mvn exec:java "-Dexec.mainClass=com.microsoft.playwright.CLI" "-Dexec.args=install chromium --only-shell"
+```
+
+该命令仅安装 Chromium 无头浏览器及所需辅助组件，不安装 Firefox 和 WebKit。
+若配置 `PLAYWRIGHT_BROWSERS_PATH`，安装时与运行后端时必须使用相同路径。
+升级 Playwright 后，也应由管理员提前安装对应版本，不会在导出请求中补装。
+
 ### application.yml 关键配置
+
+双 Token 的刷新会话由 `RefreshTokenSessionService` 管理。Redis Lua 原子完成旧会话校验、轮换结果缓存和新会话保存；同一旧 Refresh Token 在 30 秒内重试时返回同一对 token，不会签发多份并发会话。Redis 会话 TTL 按 JWT 的实际剩余有效期计算。登出及修改密码会撤销会话集合中的有效性标记，宽限缓存不能恢复已撤销的会话。
+
+定向回归测试为 `RefreshTokenSessionServiceTest`：设置 `TEST_REDIS_PORT` 后连接本机专用测试 Redis，验证并发刷新和会话撤销；未设置时跳过。测试只清理自身生成的随机 token 和负数用户会话，不清空 Redis 数据库。
 
 ```yaml
 server:

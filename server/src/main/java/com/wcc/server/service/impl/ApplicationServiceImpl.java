@@ -256,7 +256,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .snapshotModules(modules)
                 .snapshotStyle(snapshot == null ? null : snapshot.getStyleConfigJson())
                 .candidateName(str(basic.get("name")))
-                .candidateTitle(str(basic.get("title")))
+                .candidateTitle(str(basic.get("intent") instanceof Map<?, ?> intent ? intent.get("position") : null))
                 .candidatePhone(candidatePhone)
                 .candidateEmail(str(basic.get("email")))
                 .interviews(interviews)

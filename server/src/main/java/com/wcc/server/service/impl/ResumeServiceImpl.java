@@ -163,8 +163,11 @@ public class ResumeServiceImpl implements ResumeService {
     public void updateResume(Long id, Long userId, ResumeUpdateDTO dto) {
         Resume resume = getOwnedResume(id, userId);
 
-        if (dto.getTitle() != null && !dto.getTitle().isBlank()) {
-            resume.setTitle(dto.getTitle());
+        if (dto.getTitle() != null) {
+            if (dto.getTitle().isBlank() || dto.getTitle().trim().length() > 100) {
+                throw new BaseException("简历名称须为 1 至 100 个字符", 4001);
+            }
+            resume.setTitle(dto.getTitle().trim());
         }
         if (dto.getTemplateId() != null) {
             Template target = templateRepository.getById(dto.getTemplateId());
@@ -288,12 +291,17 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     /**
-     * 初始化 6 个空模块（BASIC/WORK/EDU/PROJECT/SKILL/CUSTOM），sortOrder 从 1 递增
+     * 初始化简历内容模块，sortOrder 从 1 递增
      */
     private void initEmptyModules(Long resumeId) {
         int sort = 1;
         for (ModuleTypeEnum type : ModuleTypeEnum.values()) {
             Map<String, Object> data = new HashMap<>();
+            if (type == ModuleTypeEnum.BASIC) {
+                data.put("intent", new HashMap<>(Map.of("status", "", "city", "", "position", "", "salary", "")));
+            } else if (type == ModuleTypeEnum.EDU) {
+                data.put("honors", "");
+            }
             // 列表类模块预置空 items，方便前端直接 push
             if (type == ModuleTypeEnum.WORK || type == ModuleTypeEnum.EDU
                     || type == ModuleTypeEnum.PROJECT || type == ModuleTypeEnum.SKILL

@@ -11,6 +11,9 @@ server:
 # 文件上传根目录（头像等；Linux 部署用 UPLOAD_DIR 环境变量指定绝对路径）
 resumeplus:
   upload-dir: ${UPLOAD_DIR:./uploads}
+  export:
+    # 必须是后端可访问的前端页面地址；生产环境通过环境变量覆盖。
+    print-page-url: ${RESUME_PRINT_PAGE_URL:http://localhost:5173/print/resume}
 
 spring:
   profiles:

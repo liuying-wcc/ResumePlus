@@ -5,6 +5,7 @@ import com.google.code.kaptcha.Producer;
 import com.wcc.common.exception.BaseException;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
+import com.wcc.pojo.dto.RefreshTokenDTO;
 import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.dto.UserProfileUpdateDTO;
 import com.wcc.pojo.entity.SysAdmin;
@@ -12,10 +13,13 @@ import com.wcc.pojo.entity.SysUser;
 import com.wcc.pojo.enums.UserTypeEnum;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
+import com.wcc.pojo.vo.TokenVO;
 import com.wcc.pojo.vo.UserProfileVO;
 import com.wcc.server.mapper.SysAdminMapper;
 import com.wcc.server.mapper.SysUserMapper;
 import com.wcc.server.security.JwtUtils;
+import com.wcc.server.security.RefreshTokenSessionService;
+import com.wcc.server.security.TokenBlacklistService;
 import com.wcc.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,13 +56,14 @@ public class SysUserServiceImpl implements SysUserService {
     private final StringRedisTemplate stringRedisTemplate;
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
+    private final TokenBlacklistService tokenBlacklistService;
+    private final RefreshTokenSessionService refreshTokenSessions;
     private final SysUserMapper sysUserMapper;
     private final SysAdminMapper sysAdminMapper;
     private final PasswordEncoder passwordEncoder;
 
     private static final String CAPTCHA_REDIS_KEY = "captcha:";
     private static final long CAPTCHA_EXPIRE_SECONDS = 300;
-    private static final String BLACKLIST_PREFIX = "auth:blacklist:";
     private static final Set<String> ALLOWED_AVATAR_EXT = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp");
 
     /** 文件上传根目录（application.yml 配置，Linux 部署用绝对路径） */
@@ -111,11 +116,12 @@ public class SysUserServiceImpl implements SysUserService {
         }
 
         String roleName = roleCodeToName(sysUser.getUserType().getCode());
-        String token = jwtUtils.generateToken(userId, roleName);
+        TokenVO tokens = issueTokenPair(userId, roleName);
 
         log.info("登录成功: userId={}, role={}", userId, roleName);
         return LoginVO.builder()
-                .token(token)
+                .token(tokens.getToken())
+                .refreshToken(tokens.getRefreshToken())
                 .userId(userId)
                 .userName(sysUser.getUserName())
                 .avatar(sysUser.getAvatar())
@@ -155,11 +161,12 @@ public class SysUserServiceImpl implements SysUserService {
         sysUserMapper.insert(newUser);
 
         String roleName = roleCodeToName(dto.getUserType());
-        String token = jwtUtils.generateToken(newUser.getId(), roleName);
+        TokenVO tokens = issueTokenPair(newUser.getId(), roleName);
 
         log.info("注册成功: userId={}, username={}", newUser.getId(), dto.getUsername());
         return LoginVO.builder()
-                .token(token)
+                .token(tokens.getToken())
+                .refreshToken(tokens.getRefreshToken())
                 .userId(newUser.getId())
                 .userName(newUser.getUserName())
                 .avatar(null)
@@ -190,21 +197,68 @@ public class SysUserServiceImpl implements SysUserService {
         sysUser.setUpdateTime(LocalDateTime.now());
         sysUserMapper.updateById(sysUser);
 
-        // 将当前 JWT 加入 Redis 黑名单，强制重新登录
-        if (rawToken != null) {
+        // 将当前 JWT 加入 Redis 黑名单 + 踢掉该用户所有设备的会话，强制全部重新登录
+        tokenBlacklistService.revoke(rawToken);
+        revokeAllSessions(userId);
+        log.info("密码修改成功: userId={}", userId);
+    }
+
+    @Override
+    public TokenVO refresh(RefreshTokenDTO dto) {
+        String rawToken = dto.getRefreshToken();
+        if (rawToken == null || !jwtUtils.validateToken(rawToken)) {
+            throw new BaseException("登录已过期，请重新登录", 401);
+        }
+        // 拒绝 Access Token 充当 Refresh Token
+        if (!jwtUtils.isRefreshToken(rawToken)) {
+            throw new BaseException("非法的 Refresh Token", 401);
+        }
+
+        Long userId = jwtUtils.getUserIdFromToken(rawToken);
+        String oldJti = jwtUtils.getJtiFromToken(rawToken);
+
+        // 重查用户：角色变更/账号禁用最迟 7 天内生效（无需等 Refresh Token 自然过期）
+        SysUser sysUser = sysUserMapper.selectById(userId);
+        if (sysUser == null || sysUser.getStatus() != 1) {
+            throw new BaseException("账号不可用，请重新登录", 401);
+        }
+
+        String roleName = roleCodeToName(sysUser.getUserType().getCode());
+        TokenVO tokens = refreshTokenSessions.rotate(userId, oldJti, roleName);
+        log.info("Token 刷新成功: userId={}", userId);
+        return tokens;
+    }
+
+    @Override
+    public void logout(String accessToken, String refreshToken) {
+        // 1. 拉黑当前 Access Token（剩余有效期内立即失效）
+        tokenBlacklistService.revoke(accessToken);
+
+        // 2. 删除当前设备的 Refresh Token 会话（幂等：token 无效时静默跳过）
+        if (refreshToken != null && jwtUtils.validateToken(refreshToken) && jwtUtils.isRefreshToken(refreshToken)) {
             try {
-                String jti = jwtUtils.getJtiFromToken(rawToken);
-                long ttl = jwtUtils.getExpirationFromToken(rawToken).getTime() - System.currentTimeMillis();
-                if (ttl > 0) {
-                    stringRedisTemplate.opsForValue().set(
-                            BLACKLIST_PREFIX + jti, "1", ttl, TimeUnit.MILLISECONDS);
-                    log.info("密码修改成功，Token 已加入黑名单: userId={}, jti={}", userId, jti);
-                }
+                Long userId = jwtUtils.getUserIdFromToken(refreshToken);
+                String jti = jwtUtils.getJtiFromToken(refreshToken);
+                String rotatedAccessToken = refreshTokenSessions.revoke(userId, jti);
+                tokenBlacklistService.revoke(rotatedAccessToken);
+                log.info("登出成功，Refresh Token 会话已删除: userId={}, jti={}", userId, jti);
             } catch (Exception e) {
-                log.warn("Token 加入黑名单失败: {}", e.getMessage());
+                log.warn("登出清理 Refresh Token 失败: {}", e.getMessage());
             }
         }
-        log.info("密码修改成功: userId={}", userId);
+    }
+
+    /**
+     * 签发双 Token（Access 2h + Refresh 7d），并把 Refresh Token 会话写入 Redis
+     */
+    private TokenVO issueTokenPair(Long userId, String role) {
+        return refreshTokenSessions.create(userId, role);
+    }
+
+    /** 踢掉该用户所有设备的 Refresh Token 会话。 */
+    private void revokeAllSessions(Long userId) {
+        refreshTokenSessions.revokeAll(userId);
+        log.info("已踢掉用户所有会话: userId={}", userId);
     }
 
     @Override

@@ -3,9 +3,11 @@ package com.wcc.server.controller;
 import com.wcc.common.result.Result;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
+import com.wcc.pojo.dto.RefreshTokenDTO;
 import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
+import com.wcc.pojo.vo.TokenVO;
 import com.wcc.server.config.AuditLog;
 import com.wcc.server.config.RateLimit;
 import com.wcc.server.service.SysUserService;
@@ -57,13 +59,35 @@ public class AuthController {
     }
 
     /**
-     * 修改密码（需登录，成功后当前 Token 加入 Redis 黑名单）
+     * 修改密码（需登录，成功后当前 Token 加入 Redis 黑名单 + 踢掉所有设备会话）
      */
     @PostMapping("/password/change")
     public Result<?> changePassword(@RequestBody PasswordChangeDTO dto,
                                     HttpServletRequest request) {
         sysUserService.changePassword(dto, extractTokenFromRequest(request));
         return Result.ok("密码修改成功，请重新登录");
+    }
+
+    /**
+     * 刷新 Token（Access 过期后用 Refresh Token 换新 token 对，轮换签发）
+     */
+    @PostMapping("/refresh")
+    @RateLimit(key = "refresh:{ip}", limit = 10, window = 60)
+    public Result<TokenVO> refresh(@RequestBody RefreshTokenDTO dto) {
+        return Result.ok(sysUserService.refresh(dto));
+    }
+
+    /**
+     * 登出（拉黑当前 Access Token + 删除当前设备 Refresh Token 会话，幂等）
+     */
+    @PostMapping("/logout")
+    @AuditLog("用户登出")
+    public Result<?> logout(@RequestBody(required = false) RefreshTokenDTO dto,
+                            HttpServletRequest request) {
+        sysUserService.logout(
+                extractTokenFromRequest(request),
+                dto == null ? null : dto.getRefreshToken());
+        return Result.ok("登出成功");
     }
 
     /**
