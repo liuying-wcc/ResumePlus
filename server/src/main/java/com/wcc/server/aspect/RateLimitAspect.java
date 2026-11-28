@@ -1,5 +1,6 @@
-package com.wcc.server.config;
+package com.wcc.server.aspect;
 
+import com.wcc.server.annotation.RateLimit;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
 import jakarta.servlet.http.HttpServletRequest;

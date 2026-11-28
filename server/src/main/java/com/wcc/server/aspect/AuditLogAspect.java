@@ -1,5 +1,6 @@
-package com.wcc.server.config;
+package com.wcc.server.aspect;
 
+import com.wcc.server.annotation.AuditLog;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.context.UserContext;
 import com.wcc.pojo.entity.SysOperLog;

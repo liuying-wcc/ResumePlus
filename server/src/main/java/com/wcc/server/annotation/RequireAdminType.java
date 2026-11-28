@@ -1,4 +1,4 @@
-package com.wcc.server.config;
+package com.wcc.server.annotation;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;

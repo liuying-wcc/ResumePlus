@@ -1,5 +1,6 @@
-package com.wcc.server.config;
+package com.wcc.server.aspect;
 
+import com.wcc.server.annotation.RequireAdminType;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;

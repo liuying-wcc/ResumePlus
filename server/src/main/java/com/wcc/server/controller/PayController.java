@@ -7,7 +7,7 @@ import com.wcc.pojo.vo.OrderVO;
 import com.wcc.pojo.vo.PageResult;
 import com.wcc.pojo.vo.PrivilegeVO;
 import com.wcc.pojo.vo.ProductVO;
-import com.wcc.server.config.AuditLog;
+import com.wcc.server.annotation.AuditLog;
 import com.wcc.server.service.PayOrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

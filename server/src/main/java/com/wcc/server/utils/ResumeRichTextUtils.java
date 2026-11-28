@@ -1,11 +1,11 @@
-package com.wcc.server.util;
+package com.wcc.server.utils;
 
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public final class ResumeRichText {
+public final class ResumeRichTextUtils {
     private static final Set<String> TAGS = Set.of(
             "p", "div", "span", "br", "b", "strong", "i", "em", "u", "s",
             "ul", "ol", "li", "a", "blockquote");
@@ -15,7 +15,7 @@ public final class ResumeRichText {
     private static final Pattern REMOVED = Pattern.compile(
             "(?is)<(script|style|iframe|object|svg|math|template)\\b[^>]*>.*?</\\1\\s*>");
 
-    private ResumeRichText() {
+    private ResumeRichTextUtils() {
     }
 
     public static String sanitize(Object value) {

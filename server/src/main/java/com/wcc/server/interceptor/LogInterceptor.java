@@ -1,4 +1,4 @@
-package com.wcc.server.config;
+package com.wcc.server.interceptor;
 
 import com.wcc.common.context.UserContext;
 import jakarta.servlet.http.HttpServletRequest;

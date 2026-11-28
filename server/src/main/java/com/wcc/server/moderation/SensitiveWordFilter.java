@@ -1,4 +1,4 @@
-package com.wcc.server.config;
+package com.wcc.server.moderation;
 
 import org.springframework.stereotype.Component;
 

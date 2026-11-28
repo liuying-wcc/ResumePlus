@@ -1,5 +1,6 @@
 package com.wcc.server.config;
 
+import com.wcc.server.interceptor.LogInterceptor;
 import com.wcc.server.config.properties.ResumePlusProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;

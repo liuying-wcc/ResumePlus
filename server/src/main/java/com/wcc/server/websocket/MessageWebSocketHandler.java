@@ -1,4 +1,4 @@
-package com.wcc.server.config;
+package com.wcc.server.websocket;
 
 import com.wcc.server.security.JwtUtils;
 import com.wcc.server.security.TokenBlacklistService;
