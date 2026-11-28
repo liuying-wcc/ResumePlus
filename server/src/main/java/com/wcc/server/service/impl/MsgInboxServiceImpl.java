@@ -19,9 +19,11 @@ import com.wcc.server.repository.MsgInboxRepository;
 import com.wcc.server.repository.MsgNoticeRepository;
 import com.wcc.server.repository.SysUserRepository;
 import com.wcc.server.service.MsgInboxService;
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisPolicy;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +33,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -41,11 +42,8 @@ public class MsgInboxServiceImpl implements MsgInboxService {
     private final MsgInboxRepository msgInboxRepository;
     private final MsgNoticeRepository msgNoticeRepository;
     private final SysUserRepository sysUserRepository;
-    private final StringRedisTemplate redis;
+    private final RedisUtils redis;
     private final SensitiveWordFilter sensitiveWordFilter;
-
-    private static final String UNREAD_KEY_PREFIX = "msg:unread:";
-    private static final long UNREAD_TTL_DAYS = 30;
 
     @Override
     @Transactional
@@ -153,17 +151,17 @@ public class MsgInboxServiceImpl implements MsgInboxService {
 
     @Override
     public int unreadCount(Long userId) {
-        String key = UNREAD_KEY_PREFIX + userId;
-        String cached = redis.opsForValue().get(key);
+        String key = RedisKeys.unreadCount(userId);
+        Integer cached = redis.get(key, Integer.class);
         if (cached != null) {
-            return Integer.parseInt(cached);
+            return cached;
         }
         Long count = msgInboxRepository.lambdaQuery()
                 .eq(MsgInbox::getReceiverId, userId)
                 .eq(MsgInbox::getIsRead, (byte) 0)
                 .count();
         int unread = count == null ? 0 : count.intValue();
-        redis.opsForValue().set(key, String.valueOf(unread), UNREAD_TTL_DAYS, TimeUnit.DAYS);
+        redis.set(key, unread, RedisPolicy.UNREAD_TTL);
         return unread;
     }
 
@@ -229,11 +227,11 @@ public class MsgInboxServiceImpl implements MsgInboxService {
     }
 
     private void incrementUnread(Long userId) {
-        String key = UNREAD_KEY_PREFIX + userId;
-        Long newVal = redis.opsForValue().increment(key);
+        String key = RedisKeys.unreadCount(userId);
+        long newVal = redis.increment(key, RedisPolicy.UNREAD_TTL);
         // 持久化到 msg_notice（未读汇总）
         MsgNotice notice = findNotice(userId);
-        int count = newVal == null ? 1 : newVal.intValue();
+        int count = Math.toIntExact(newVal);
         if (notice == null) {
             msgNoticeRepository.save(MsgNotice.builder()
                     .userId(userId)
@@ -255,8 +253,7 @@ public class MsgInboxServiceImpl implements MsgInboxService {
                 .eq(MsgInbox::getIsRead, (byte) 0)
                 .count();
         int unread = count == null ? 0 : count.intValue();
-        redis.opsForValue().set(UNREAD_KEY_PREFIX + userId, String.valueOf(unread),
-                UNREAD_TTL_DAYS, TimeUnit.DAYS);
+        redis.set(RedisKeys.unreadCount(userId), unread, RedisPolicy.UNREAD_TTL);
         MsgNotice notice = findNotice(userId);
         if (notice == null) {
             msgNoticeRepository.save(MsgNotice.builder()

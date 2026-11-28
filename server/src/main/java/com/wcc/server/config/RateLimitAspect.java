@@ -3,20 +3,20 @@ package com.wcc.server.config;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
 import jakarta.servlet.http.HttpServletRequest;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
- * 接口限流切面（Redis INCR + TTL 实现滑动窗口）
+ * 接口限流切面（原子计数 + TTL，实现从首次请求开始的固定窗口）
  */
 @Aspect
 @Component
@@ -24,20 +24,13 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class RateLimitAspect {
 
-    private final StringRedisTemplate redis;
-
-    private static final String PREFIX = "rate:";
+    private final RedisUtils redis;
 
     @Around("@annotation(rateLimit)")
     public Object around(ProceedingJoinPoint pjp, RateLimit rateLimit) throws Throwable {
         String key = resolveKey(rateLimit.key());
-        String redisKey = PREFIX + key;
-
-        Long count = redis.opsForValue().increment(redisKey);
-        if (count != null && count == 1) {
-            redis.expire(redisKey, rateLimit.window(), TimeUnit.SECONDS);
-        }
-        if (count != null && count > rateLimit.limit()) {
+        long count = redis.increment(key, Duration.ofSeconds(rateLimit.window()));
+        if (count > rateLimit.limit()) {
             log.warn("接口限流触发: key={}, count={}", key, count);
             throw new BaseException("请求过于频繁，请稍后再试", 4029);
         }

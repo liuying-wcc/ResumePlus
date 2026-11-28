@@ -10,6 +10,8 @@ import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
 import com.wcc.server.config.AuditLog;
 import com.wcc.server.config.RateLimit;
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisPolicy;
 import com.wcc.server.service.SysUserService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +45,7 @@ public class AuthController {
      * 登录
      */
     @PostMapping("/login")
-    @RateLimit(key = "login:{ip}", limit = 5, window = 60)
+    @RateLimit(key = RedisKeys.LOGIN_RATE, limit = RedisPolicy.LOGIN_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
     @AuditLog("用户登录")
     public Result<LoginVO> login(@RequestBody LoginDTO dto) {
         return Result.ok(sysUserService.login(dto));
@@ -53,7 +55,7 @@ public class AuthController {
      * 注册（注册成功自动登录返回 Token）
      */
     @PostMapping("/register")
-    @RateLimit(key = "register:{ip}", limit = 5, window = 60)
+    @RateLimit(key = RedisKeys.REGISTER_RATE, limit = RedisPolicy.REGISTER_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
     public Result<LoginVO> register(@RequestBody RegisterDTO dto) {
         return Result.ok(sysUserService.register(dto));
     }
@@ -72,7 +74,7 @@ public class AuthController {
      * 刷新 Token（Access 过期后用 Refresh Token 换新 token 对，轮换签发）
      */
     @PostMapping("/refresh")
-    @RateLimit(key = "refresh:{ip}", limit = 10, window = 60)
+    @RateLimit(key = RedisKeys.REFRESH_RATE, limit = RedisPolicy.REFRESH_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
     public Result<TokenVO> refresh(@RequestBody RefreshTokenDTO dto) {
         return Result.ok(sysUserService.refresh(dto));
     }

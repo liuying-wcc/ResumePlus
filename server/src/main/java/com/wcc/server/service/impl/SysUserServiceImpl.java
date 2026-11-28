@@ -23,9 +23,13 @@ import com.wcc.server.security.LoginUser;
 import com.wcc.server.security.RefreshTokenSessionService;
 import com.wcc.server.security.TokenBlacklistService;
 import com.wcc.server.service.SysUserService;
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisPolicy;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.util.StringUtils;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -44,9 +48,9 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -54,7 +58,7 @@ import java.util.concurrent.TimeUnit;
 public class SysUserServiceImpl implements SysUserService {
 
     private final Producer defaultKaptcha;
-    private final StringRedisTemplate stringRedisTemplate;
+    private final RedisUtils redis;
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
     private final TokenBlacklistService tokenBlacklistService;
@@ -64,8 +68,7 @@ public class SysUserServiceImpl implements SysUserService {
     private final PasswordEncoder passwordEncoder;
     private final ResumePlusProperties resumePlusProperties;
 
-    private static final String CAPTCHA_REDIS_KEY = "captcha:";
-    private static final long CAPTCHA_EXPIRE_SECONDS = 300;
+    private static final DefaultRedisScript<Long> CONSUME_CAPTCHA = RedisUtils.script("consume_captcha.lua", Long.class);
     private static final Set<String> ALLOWED_AVATAR_EXT = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp");
 
     @Override
@@ -75,13 +78,7 @@ public class SysUserServiceImpl implements SysUserService {
             BufferedImage captchaImage = defaultKaptcha.createImage(captchaText);
 
             String captchaKey = UUID.randomUUID().toString().replace("-", "");
-            stringRedisTemplate.opsForValue().set(
-                    CAPTCHA_REDIS_KEY + captchaKey,
-                    captchaText,
-                    CAPTCHA_EXPIRE_SECONDS,
-                    TimeUnit.SECONDS);
-
-            log.debug("验证码: key={}, code={}", captchaKey, captchaText);
+            redis.set(RedisKeys.captcha(captchaKey), captchaText, RedisPolicy.CAPTCHA_TTL);
 
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             ImageIO.write(captchaImage, "jpg", baos);
@@ -211,7 +208,7 @@ public class SysUserServiceImpl implements SysUserService {
         }
 
         Long userId = jwtUtils.getUserIdFromToken(rawToken);
-        String oldJti = jwtUtils.getJtiFromToken(rawToken);
+        String oldRefreshTokenId = jwtUtils.getTokenId(rawToken);
 
         // 重查用户：角色变更/账号禁用最迟 7 天内生效（无需等 Refresh Token 自然过期）
         SysUser sysUser = sysUserMapper.selectById(userId);
@@ -220,7 +217,7 @@ public class SysUserServiceImpl implements SysUserService {
         }
 
         String roleName = roleCodeToName(sysUser.getUserType().getCode());
-        TokenVO tokens = refreshTokenSessions.rotate(userId, oldJti, roleName);
+        TokenVO tokens = refreshTokenSessions.rotate(userId, oldRefreshTokenId, roleName);
         log.info("Token 刷新成功: userId={}", userId);
         return tokens;
     }
@@ -234,11 +231,11 @@ public class SysUserServiceImpl implements SysUserService {
         if (refreshToken != null && jwtUtils.validateToken(refreshToken) && jwtUtils.isRefreshToken(refreshToken)) {
             try {
                 Long userId = jwtUtils.getUserIdFromToken(refreshToken);
-                String jti = jwtUtils.getJtiFromToken(refreshToken);
-                String rotatedAccessToken = refreshTokenSessions.revoke(userId, jti);
+                String refreshTokenId = jwtUtils.getTokenId(refreshToken);
+                String rotatedAccessToken = refreshTokenSessions.revoke(userId, refreshTokenId);
                 tokenBlacklistService.revoke(rotatedAccessToken);
-                log.info("登出成功，Refresh Token 会话已删除: userId={}, jti={}", userId, jti);
-            } catch (Exception e) {
+                log.info("登出成功，Refresh Token 会话已删除: userId={}, refreshTokenId={}", userId, refreshTokenId);
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
                 log.warn("登出清理 Refresh Token 失败: {}", e.getMessage());
             }
         }
@@ -336,14 +333,19 @@ public class SysUserServiceImpl implements SysUserService {
     // ==================== 内部方法 ====================
 
     private void validateCaptcha(String captchaKey, String captchaCode) {
-        String stored = stringRedisTemplate.opsForValue().get(CAPTCHA_REDIS_KEY + captchaKey);
-        if (stored == null) {
+        if (!StringUtils.hasText(captchaKey) || !StringUtils.hasText(captchaCode)) {
+            throw new BaseException("验证码参数不能为空", 4001);
+        }
+        Long result = redis.executeText(CONSUME_CAPTCHA, List.of(RedisKeys.captcha(captchaKey)), captchaCode);
+        if (result == null) {
+            throw new IllegalStateException("Redis 未返回验证码校验结果");
+        }
+        if (result == 0) {
             throw new BaseException("验证码已过期，请重新获取", 4001);
         }
-        if (!stored.equalsIgnoreCase(captchaCode)) {
+        if (result != 1) {
             throw new BaseException("验证码错误", 4001);
         }
-        stringRedisTemplate.delete(CAPTCHA_REDIS_KEY + captchaKey);
     }
 
     private String roleCodeToName(Integer code) {

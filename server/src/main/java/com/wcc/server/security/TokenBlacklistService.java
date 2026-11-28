@@ -1,14 +1,15 @@
 package com.wcc.server.security;
 
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
- * JWT 黑名单服务：按 jti 拉黑 token（登出 / 修改密码时使用）。
+ * JWT 黑名单服务：按 Token ID 拉黑 Token（登出 / 修改密码时使用）。
  * TTL 设为 token 剩余有效期——立即失效，且 token 自然过期时黑名单键同步清理。
  */
 @Slf4j
@@ -16,9 +17,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class TokenBlacklistService {
 
-    public static final String BLACKLIST_PREFIX = "auth:blacklist:";
-
-    private final StringRedisTemplate stringRedisTemplate;
+    private final RedisUtils redis;
     private final JwtUtils jwtUtils;
 
     /**
@@ -32,24 +31,23 @@ public class TokenBlacklistService {
             return false;
         }
         try {
-            String jti = jwtUtils.getJtiFromToken(rawToken);
+            String accessTokenId = jwtUtils.getTokenId(rawToken);
             long ttl = jwtUtils.getExpirationFromToken(rawToken).getTime() - System.currentTimeMillis();
             if (ttl > 0) {
-                stringRedisTemplate.opsForValue().set(
-                        BLACKLIST_PREFIX + jti, "1", ttl, TimeUnit.MILLISECONDS);
-                log.info("Token 已加入黑名单: jti={}", jti);
+                redis.set(RedisKeys.revokedToken(accessTokenId), 1, Duration.ofMillis(ttl));
+                log.info("Token 已撤销: accessTokenId={}", accessTokenId);
                 return true;
             }
-        } catch (Exception e) {
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
             log.warn("Token 加入黑名单失败: {}", e.getMessage());
         }
         return false;
     }
 
     /**
-     * jti 是否已被拉黑
+     * Token ID 是否已被撤销
      */
-    public boolean isBlacklisted(String jti) {
-        return Boolean.TRUE.equals(stringRedisTemplate.hasKey(BLACKLIST_PREFIX + jti));
+    public boolean isBlacklisted(String tokenId) {
+        return redis.exists(RedisKeys.revokedToken(tokenId));
     }
 }

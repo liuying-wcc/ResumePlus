@@ -49,17 +49,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 // 1. 拒绝 Refresh Token 充当 Access Token（typ=refresh 只能作为 /auth/refresh 的请求体凭证）
                 if (jwtUtils.isRefreshToken(token)) {
-                    log.warn("Refresh Token 被用于普通请求，已拒绝: jti={}", jwtUtils.getJtiFromToken(token));
+                    log.warn("Refresh Token 被用于普通请求，已拒绝: refreshTokenId={}", jwtUtils.getTokenId(token));
                     SecurityContextHolder.clearContext();
                 } else {
-                    String jti = jwtUtils.getJtiFromToken(token);
-                    boolean blacklisted = tokenBlacklistService.isBlacklisted(jti);
+                    String accessTokenId = jwtUtils.getTokenId(token);
+                    boolean blacklisted = tokenBlacklistService.isBlacklisted(accessTokenId);
 
                     // 2. 黑名单拦截（仅受保护路径）。/auth/** 认证接口各自校验请求体里的凭证
                     //    （refresh 校验 Refresh Token），不能因请求头携带已拉黑的旧 Access Token 而 401，
                     //    否则登出/改密后 refresh 与 logout 接口本身不可达。
                     if (blacklisted && !request.getRequestURI().startsWith("/auth/")) {
-                        log.warn("Token 已被加入黑名单, jti={}", jti);
+                        log.warn("Token 已被加入黑名单, accessTokenId={}", accessTokenId);
                         writeUnauthorized(response, "Token 已失效，请重新登录");
                         return;
                     }

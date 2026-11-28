@@ -91,10 +91,10 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
             if (jwtUtils.isRefreshToken(token)) {
                 return null;
             }
-            String jti = jwtUtils.getJtiFromToken(token);
+            String accessTokenId = jwtUtils.getTokenId(token);
             // 黑名单内的 token（已登出/已改密）拒绝握手
-            if (tokenBlacklistService.isBlacklisted(jti)) {
-                log.warn("WebSocket 连接被拒绝：token 已拉黑, jti={}", jti);
+            if (tokenBlacklistService.isBlacklisted(accessTokenId)) {
+                log.warn("WebSocket 连接被拒绝：token 已拉黑, accessTokenId={}", accessTokenId);
                 return null;
             }
             return jwtUtils.getUserIdFromToken(token);

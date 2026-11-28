@@ -41,20 +41,20 @@ import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.ApplicationService;
 import com.wcc.server.service.MsgInboxService;
 import com.wcc.server.service.PayOrderService;
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisPolicy;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -74,12 +74,10 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final TemplateRepository templateRepository;
     private final MsgInboxService msgInboxService;
     private final PayOrderService payOrderService;
-    private final StringRedisTemplate stringRedisTemplate;
+    private final RedisUtils redis;
 
     /** 免费招聘者每日可查看简历份数上限 */
     private static final int DEFAULT_FREE_DAILY_VIEW_LIMIT = 20;
-    private static final String DAILY_VIEW_KEY_PREFIX = "view:resume-daily:";
-    private static final long ONE_DAY_SECONDS = 24 * 60 * 60L;
 
     // ==================== 投递 ====================
 
@@ -519,20 +517,15 @@ public class ApplicationServiceImpl implements ApplicationService {
     }
 
     /**
-     * 招聘者每日查看简历限额：Redis 日计数（key=view:resume-daily:{userId}:{yyyyMMdd}）
+     * 招聘者每日查看简历限额：Redis 日计数（键由 RedisKeys.dailyResumeView 统一生成）
      * 免费默认 20 份/天，VIP 按套餐 dailyResumeLimit；超限抛 4029
      */
     private void checkDailyViewLimit(Long userId, PrivilegeVO privilege) {
         int limit = (Boolean.TRUE.equals(privilege.getIsVip()) && privilege.getDailyResumeLimit() != null)
                 ? privilege.getDailyResumeLimit() : DEFAULT_FREE_DAILY_VIEW_LIMIT;
-        String date = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
-        String key = DAILY_VIEW_KEY_PREFIX + userId + ":" + date;
-
-        Long count = stringRedisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1) {
-            stringRedisTemplate.expire(key, ONE_DAY_SECONDS, TimeUnit.SECONDS);
-        }
-        if (count != null && count > limit) {
+        String key = RedisKeys.dailyResumeView(userId, LocalDate.now());
+        long count = redis.increment(key, RedisPolicy.DAILY_VIEW_TTL);
+        if (count > limit) {
             throw new BaseException("今日查看简历已达上限（" + limit + " 份），请升级企业套餐", 4029);
         }
     }

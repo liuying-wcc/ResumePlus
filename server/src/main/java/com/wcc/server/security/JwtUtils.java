@@ -72,9 +72,9 @@ public class JwtUtils {
     }
 
     /**
-     * 从 Token 中获取 jti（唯一标识）
+     * 从 Token 中获取唯一编号；JWT 标准字段名仍为 jti
      */
-    public String getJtiFromToken(String token) {
+    public String getTokenId(String token) {
         return parseToken(token).getId();
     }
 

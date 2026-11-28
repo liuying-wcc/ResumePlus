@@ -6,7 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * 接口限流注解（Redis 计数器滑动窗口）
+ * 接口限流注解（Redis 计数器固定窗口）
  * <p>
  * key 支持占位符：{ip} 客户端 IP、{userId} 当前登录用户。
  */
@@ -14,7 +14,7 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface RateLimit {
 
-    /** 限流 key（如 "login:{ip}"） */
+    /** 限流 key（由 RedisKeys 提供，如 LOGIN_RATE） */
     String key();
 
     /** 窗口内最大请求次数 */

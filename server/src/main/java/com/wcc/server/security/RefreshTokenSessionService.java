@@ -2,51 +2,48 @@ package com.wcc.server.security;
 
 import com.wcc.common.exception.BaseException;
 import com.wcc.pojo.vo.TokenVO;
+import com.wcc.server.utils.RedisKeys;
+import com.wcc.server.utils.RedisPolicy;
+import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /** Refresh Token 会话及幂等轮换；有效性同时检查会话键和用户会话集合。 */
 @Service
 @RequiredArgsConstructor
 public class RefreshTokenSessionService {
 
-    private static final String REFRESH_PREFIX = "auth:refresh:";
-    private static final String SESSIONS_PREFIX = "auth:sessions:";
-    private static final String GRACE_PREFIX = "auth:refresh-grace:";
-    private static final long GRACE_MILLIS = 30_000;
-    private static final DefaultRedisScript<List> ROTATE_SCRIPT = script("rotate_refresh.lua", List.class);
-    private static final DefaultRedisScript<String> REVOKE_SCRIPT = script("revoke_refresh.lua", String.class);
+    private static final DefaultRedisScript<Long> CREATE_SCRIPT = RedisUtils.script("create_refresh.lua", Long.class);
+    private static final DefaultRedisScript<List> ROTATE_SCRIPT = RedisUtils.script("rotate_refresh.lua", List.class);
+    private static final DefaultRedisScript<String> REVOKE_SCRIPT = RedisUtils.script("revoke_refresh.lua", String.class);
+    private static final DefaultRedisScript<Long> REVOKE_ALL_SCRIPT = RedisUtils.script("revoke_all_refresh.lua", Long.class);
 
-    private final StringRedisTemplate redis;
+    private final RedisUtils redis;
     private final JwtUtils jwtUtils;
 
     public TokenVO create(Long userId, String role) {
         TokenVO tokens = tokenPair(userId, role);
-        String jti = jwtUtils.getJtiFromToken(tokens.getRefreshToken());
+        String refreshTokenId = jwtUtils.getTokenId(tokens.getRefreshToken());
         long ttl = remainingMillis(tokens);
-        redis.opsForValue().set(REFRESH_PREFIX + jti, userId.toString(), ttl, TimeUnit.MILLISECONDS);
-        redis.opsForSet().add(SESSIONS_PREFIX + userId, jti);
-        redis.expire(SESSIONS_PREFIX + userId, ttl, TimeUnit.MILLISECONDS);
+        redis.executeText(CREATE_SCRIPT,
+                List.of(RedisKeys.refreshToken(refreshTokenId), RedisKeys.userSessions(userId)),
+                userId.toString(), refreshTokenId, Long.toString(ttl));
         return tokens;
     }
 
-    public TokenVO rotate(Long userId, String oldJti, String role) {
+    public TokenVO rotate(Long userId, String oldRefreshTokenId, String role) {
         TokenVO candidate = tokenPair(userId, role);
-        String newJti = jwtUtils.getJtiFromToken(candidate.getRefreshToken());
+        String newRefreshTokenId = jwtUtils.getTokenId(candidate.getRefreshToken());
         // Lua 一次完成校验、保存结果和替换会话；并发调用返回同一 token 对。
-        List<?> result = redis.execute(ROTATE_SCRIPT,
-                List.of(REFRESH_PREFIX + oldJti, GRACE_PREFIX + oldJti,
-                        REFRESH_PREFIX + newJti, SESSIONS_PREFIX + userId),
-                userId.toString(), newJti, candidate.getToken(), candidate.getRefreshToken(),
-                String.valueOf(remainingMillis(candidate)), String.valueOf(GRACE_MILLIS),
-                oldJti, String.valueOf(System.currentTimeMillis()));
+        List<?> result = redis.executeText(ROTATE_SCRIPT,
+                List.of(RedisKeys.refreshToken(oldRefreshTokenId), RedisKeys.refreshGrace(oldRefreshTokenId),
+                        RedisKeys.refreshToken(newRefreshTokenId), RedisKeys.userSessions(userId)),
+                userId.toString(), newRefreshTokenId, candidate.getToken(), candidate.getRefreshToken(),
+                String.valueOf(remainingMillis(candidate)), String.valueOf(RedisPolicy.REFRESH_GRACE_TTL.toMillis()),
+                oldRefreshTokenId, String.valueOf(System.currentTimeMillis()));
         if (result == null || result.size() != 2) {
             throw new BaseException("登录已过期，请重新登录", 401);
         }
@@ -54,20 +51,14 @@ public class RefreshTokenSessionService {
     }
 
     /** 返回并发轮换签发的 Access Token，供调用方一起加入黑名单。 */
-    public String revoke(Long userId, String jti) {
-        return redis.execute(REVOKE_SCRIPT,
-                List.of(REFRESH_PREFIX + jti, GRACE_PREFIX + jti, SESSIONS_PREFIX + userId),
-                jti, userId.toString());
+    public String revoke(Long userId, String refreshTokenId) {
+        return redis.executeText(REVOKE_SCRIPT,
+                List.of(RedisKeys.refreshToken(refreshTokenId), RedisKeys.refreshGrace(refreshTokenId),
+                        RedisKeys.userSessions(userId)), refreshTokenId, userId.toString(), RedisKeys.REFRESH_TOKEN_PREFIX);
     }
 
     public void revokeAll(Long userId) {
-        String sessionsKey = SESSIONS_PREFIX + userId;
-        Set<String> jtis = redis.opsForSet().members(sessionsKey);
-        // 先撤销有效性依据，避免删除期间的并发轮换漏掉后继 token。
-        redis.delete(sessionsKey);
-        if (jtis != null && !jtis.isEmpty()) {
-            redis.delete(jtis.stream().map(jti -> REFRESH_PREFIX + jti).toList());
-        }
+        redis.executeText(REVOKE_ALL_SCRIPT, List.of(RedisKeys.userSessions(userId)), RedisKeys.REFRESH_TOKEN_PREFIX);
     }
 
     private TokenVO tokenPair(Long userId, String role) {
@@ -80,10 +71,4 @@ public class RefreshTokenSessionService {
                 - System.currentTimeMillis());
     }
 
-    private static <T> DefaultRedisScript<T> script(String name, Class<T> resultType) {
-        DefaultRedisScript<T> script = new DefaultRedisScript<>();
-        script.setLocation(new ClassPathResource("scripts/" + name));
-        script.setResultType(resultType);
-        return script;
-    }
 }
