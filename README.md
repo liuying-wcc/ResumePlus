@@ -58,7 +58,6 @@ ResumePlus/
 │   └── src/test/               单元与部分集成测试
 ├── docs/
 │   ├── 后端架构.md             系统设计与数据模型
-│   ├── API.md                  接口合同
 │   ├── assets/architecture/    架构、流程、时序和 ER 配图
 │   └── 参考/                   历史设计、开发记录和学习材料
 └── pom.xml                     多模块依赖与构建配置
@@ -130,9 +129,9 @@ npm run dev
 curl http://localhost:8080/auth/captcha
 ```
 
-预期 JSON code 为 200，data 含 captchaKey 与 captchaImage。接口字段和特殊错误见 [API](docs/API.md)。Knife4j 依赖存在，但安全配置没有匿名放行 `/doc.html` 和 OpenAPI 路径，不能默认匿名打开。
+预期 JSON code 为 200，data 含 captchaKey 与 captchaImage。Knife4j 依赖存在，但安全配置没有匿名放行 `/doc.html` 和 OpenAPI 路径，不能默认匿名打开。
 
-组合工作区根还保留 start.sh、stop.sh、restart.sh；日志/PID 在 `.run/`。这些脚本含本机 Maven/Redis 路径，换机器需核对，脚本细节见历史参考资料。
+本地 Redis 使用 Docker 中的 Redis 7.2 容器，通过 Docker Desktop 的 Containers 页面管理。已创建的 `redis-7.2` 容器可用 `docker start redis-7.2` 启动；后端启动前确认容器运行，连接地址、端口、认证与库号同开发配置一致。数据保存在 `redis-data` 数据卷中，清理容器时应保留该数据卷。
 
 ## PDF 配置
 
@@ -202,6 +201,12 @@ location / {
 mvn -pl server -am test
 ```
 
+仅验证本次详情、隐私与错误合同，可在开发 MySQL/Redis 就绪后执行以下命令。接口测试启动独立随机端口实例，创建专属测试记录并在结束后清理，不重用真实用户数据；未显式启用 resumeplus.apiTests 时跳过该集成测试。
+
+```bash
+mvn -pl server -am test -Dtest=ChangedApiIntegrationTest,SnapshotContactsTest,ErrorContractTest,SecurityDependencyTest -Dresumeplus.apiTests=true -Dsurefire.failIfNoSpecifiedTests=false
+```
+
 Refresh 会话测试需 TEST_REDIS_PORT 指向专用测试 Redis，缺失时跳过。现有 ResumeService 测试的初始模块数断言仍需与六模块实现核对；测试覆盖和业务验收矩阵见[测试章节](docs/后端架构.md#8-测试与质量验证)。
 
 常见故障可先按下面的依赖定位。
@@ -217,14 +222,17 @@ Refresh 会话测试需 TEST_REDIS_PORT 指向专用测试 Redis，缺失时跳�
 
 ## 当前范围与文档
 
-当前存在招聘者详情路径、诊断内容版本、业务错误反馈、快照隐私、表映射和计数等已知问题，详见[问题清单](docs/后端架构.md#已知问题与后续能力)。隐私屏蔽、真实支付/退款、Word、竞争力分析、大模型及跨实例消息分发尚未完成。
+简历文件导出仅支持 PDF，不支持 Word 或其他文件格式，也不将其他格式导出列为待开发功能。
 
-各文档分别说明系统设计、接口和页面使用方式。
+招聘者投递详情已使用招聘者接口；响应按手机号权益、求职者隐私设置和企业认证条件净化快照。求职者可通过隐私设置接口读取和保存手机号、地址可见性。异常处理按请求解析、参数校验、业务、认证授权、数据访问与依赖、系统兜底六组组织，通过 ErrorCode 统一返回 HTTP 状态与业务码。
+
+当前仍存在诊断内容版本、部分表映射和计数等已知问题，详见[问题清单](docs/后端架构.md#已知问题与后续能力)。企业屏蔽、隐私设置前端入口、真实支付/退款、竞争力分析、大模型及跨实例消息分发尚未完成。
+
+各文档分别说明系统设计、运行部署和页面使用方式。
 
 | 文档 | 内容 |
 | --- | --- |
 | [后端架构](docs/后端架构.md) | 九章系统设计、业务流程、角色权限、完整表设计及 Redis 数据 |
-| [API](docs/API.md) | 方法、路径、请求响应、权限、业务错误与特殊协议 |
 | [前端 README](../ResumePlusFront/README.md) | 安装、构建、联调与静态部署 |
 | [页面与交互](../ResumePlusFront/docs/页面与交互.md) | 页面功能、操作与接口映射、界面结构与视觉 |
 

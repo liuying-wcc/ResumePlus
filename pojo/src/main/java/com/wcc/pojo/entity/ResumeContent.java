@@ -26,7 +26,7 @@ public class ResumeContent implements Serializable {
     private ModuleTypeEnum moduleType;
 
     /**
-     * 模块内容 JSON（5 种模块结构不同，用 Map 承载任意 schema）
+     * 单个模块内容 JSON；CUSTOM 直接保存 title/content，经历类模块包含内部条目
      */
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> moduleData;

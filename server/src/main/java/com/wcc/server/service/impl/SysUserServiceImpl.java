@@ -3,6 +3,7 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.google.code.kaptcha.Producer;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
@@ -69,26 +70,38 @@ public class SysUserServiceImpl implements SysUserService {
     private final ResumePlusProperties resumePlusProperties;
 
     private static final DefaultRedisScript<Long> CONSUME_CAPTCHA = RedisUtils.script("consume_captcha.lua", Long.class);
+    private static final DefaultRedisScript<Long> REPLACE_CAPTCHA = RedisUtils.script("replace_captcha.lua", Long.class);
     private static final Set<String> ALLOWED_AVATAR_EXT = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp");
 
     @Override
-    public CaptchaVO generateCaptcha() {
+    public CaptchaVO generateCaptcha(String oldCaptchaKey) {
+        if (oldCaptchaKey != null && !oldCaptchaKey.matches("[0-9a-f]{32}")) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "旧验证码 key 格式错误");
+        }
         try {
             String captchaText = defaultKaptcha.createText();
             BufferedImage captchaImage = defaultKaptcha.createImage(captchaText);
 
             String captchaKey = UUID.randomUUID().toString().replace("-", "");
-            redis.set(RedisKeys.captcha(captchaKey), captchaText, RedisPolicy.CAPTCHA_TTL);
-
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            ImageIO.write(captchaImage, "jpg", baos);
+            if (!ImageIO.write(captchaImage, "jpg", baos)) {
+                throw new IOException("JPEG encoder unavailable");
+            }
             String base64Image = Base64.getEncoder().encodeToString(baos.toByteArray());
+            List<String> keys = oldCaptchaKey == null
+                    ? List.of(RedisKeys.captcha(captchaKey))
+                    : List.of(RedisKeys.captcha(captchaKey), RedisKeys.captcha(oldCaptchaKey));
+            Long result = redis.executeText(REPLACE_CAPTCHA, keys, captchaText,
+                    Long.toString(RedisPolicy.CAPTCHA_TTL.toMillis()));
+            if (!Long.valueOf(1).equals(result)) {
+                throw new IllegalStateException("Redis 未返回验证码替换结果");
+            }
             return CaptchaVO.builder()
                     .captchaKey(captchaKey)
                     .captchaImage("data:image/jpeg;base64," + base64Image)
                     .build();
         } catch (IOException e) {
-            throw new BaseException("验证码生成失败", 500);
+            throw new BaseException(ErrorCode.SYSTEM_ERROR, "验证码生成失败");
         }
     }
 
@@ -102,7 +115,7 @@ public class SysUserServiceImpl implements SysUserService {
                     new UsernamePasswordAuthenticationToken(dto.getUsername(), dto.getPassword())
             );
         } catch (BadCredentialsException e) {
-            throw new BaseException("用户名或密码错误", 4001);
+            throw new BaseException(ErrorCode.INVALID_CREDENTIALS, "用户名或密码错误");
         }
 
         LoginUser loginUser = (LoginUser) authentication.getPrincipal();
@@ -128,10 +141,10 @@ public class SysUserServiceImpl implements SysUserService {
         validateCaptcha(dto.getCaptchaKey(), dto.getCaptchaCode());
 
         if (!dto.getPassword().equals(dto.getConfirmPassword())) {
-            throw new BaseException("两次密码不一致", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "两次密码不一致");
         }
         if (dto.getUserType() == null || (dto.getUserType() != 1 && dto.getUserType() != 2)) {
-            throw new BaseException("用户类型不正确", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "用户类型不正确");
         }
 
         Long existCount = sysUserMapper.selectCount(
@@ -139,7 +152,7 @@ public class SysUserServiceImpl implements SysUserService {
                         .eq(SysUser::getUserName, dto.getUsername())
                         .eq(SysUser::getIsDeleted, (byte) 0));
         if (existCount != null && existCount > 0) {
-            throw new BaseException("用户名已存在", 4001);
+            throw new BaseException(ErrorCode.DUPLICATE_NAME, "用户名已存在");
         }
 
         SysUser newUser = SysUser.builder()
@@ -170,20 +183,20 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     public void changePassword(PasswordChangeDTO dto, String rawToken) {
         if (!dto.getNewPassword().equals(dto.getConfirmPassword())) {
-            throw new BaseException("两次密码不一致", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "两次密码不一致");
         }
 
         Long userId = com.wcc.common.context.UserContext.getUserId();
         if (userId == null) {
-            throw new BaseException("未登录", 401);
+            throw new BaseException(ErrorCode.UNAUTHENTICATED, "未登录");
         }
 
         SysUser sysUser = sysUserMapper.selectById(userId);
         if (sysUser == null) {
-            throw new BaseException("用户不存在", 4020);
+            throw new BaseException(ErrorCode.USER_NOT_FOUND, "用户不存在");
         }
         if (!passwordEncoder.matches(dto.getOldPassword(), sysUser.getPassWord())) {
-            throw new BaseException("旧密码不正确", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "旧密码不正确");
         }
 
         sysUser.setPassWord(passwordEncoder.encode(dto.getNewPassword()));
@@ -200,11 +213,11 @@ public class SysUserServiceImpl implements SysUserService {
     public TokenVO refresh(RefreshTokenDTO dto) {
         String rawToken = dto.getRefreshToken();
         if (rawToken == null || !jwtUtils.validateToken(rawToken)) {
-            throw new BaseException("登录已过期，请重新登录", 401);
+            throw new BaseException(ErrorCode.UNAUTHENTICATED, "登录已过期，请重新登录");
         }
         // 拒绝 Access Token 充当 Refresh Token
         if (!jwtUtils.isRefreshToken(rawToken)) {
-            throw new BaseException("非法的 Refresh Token", 401);
+            throw new BaseException(ErrorCode.UNAUTHENTICATED, "非法的 Refresh Token");
         }
 
         Long userId = jwtUtils.getUserIdFromToken(rawToken);
@@ -213,7 +226,7 @@ public class SysUserServiceImpl implements SysUserService {
         // 重查用户：角色变更/账号禁用最迟 7 天内生效（无需等 Refresh Token 自然过期）
         SysUser sysUser = sysUserMapper.selectById(userId);
         if (sysUser == null || sysUser.getStatus() != 1) {
-            throw new BaseException("账号不可用，请重新登录", 401);
+            throw new BaseException(ErrorCode.UNAUTHENTICATED, "账号不可用，请重新登录");
         }
 
         String roleName = roleCodeToName(sysUser.getUserType().getCode());
@@ -258,7 +271,7 @@ public class SysUserServiceImpl implements SysUserService {
     public UserProfileVO getProfile(Long userId) {
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
-            throw new BaseException("用户不存在", 4020);
+            throw new BaseException(ErrorCode.USER_NOT_FOUND, "用户不存在");
         }
         return UserProfileVO.builder()
                 .userId(user.getId())
@@ -275,17 +288,17 @@ public class SysUserServiceImpl implements SysUserService {
     public void updateProfile(Long userId, UserProfileUpdateDTO dto) {
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
-            throw new BaseException("用户不存在", 4020);
+            throw new BaseException(ErrorCode.USER_NOT_FOUND, "用户不存在");
         }
         if (dto.getGender() != null && (dto.getGender() < 0 || dto.getGender() > 2)) {
-            throw new BaseException("性别取值不正确", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "性别取值不正确");
         }
         if (dto.getBirthDate() != null && dto.getBirthDate().isAfter(LocalDate.now())) {
-            throw new BaseException("出生日期不能晚于今天", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "出生日期不能晚于今天");
         }
         String phone = dto.getPhone();
         if (phone != null && !phone.isBlank() && !phone.matches("^1\\d{10}$")) {
-            throw new BaseException("手机号格式不正确", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "手机号格式不正确");
         }
         user.setGender(dto.getGender() == null ? 0 : dto.getGender());
         user.setBirthDate(dto.getBirthDate());
@@ -298,7 +311,7 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     public String uploadAvatar(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new BaseException("请选择图片文件", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择图片文件");
         }
         String original = file.getOriginalFilename();
         String ext = "";
@@ -306,7 +319,7 @@ public class SysUserServiceImpl implements SysUserService {
             ext = original.substring(original.lastIndexOf('.')).toLowerCase();
         }
         if (!ALLOWED_AVATAR_EXT.contains(ext)) {
-            throw new BaseException("仅支持 jpg/png/gif/webp 图片", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "仅支持 jpg/png/gif/webp 图片");
         }
         try {
             Path dir = Paths.get(resumePlusProperties.getUploadDir(), "avatar");
@@ -326,7 +339,7 @@ public class SysUserServiceImpl implements SysUserService {
             return url;
         } catch (IOException e) {
             log.error("头像上传失败: userId={}", userId, e);
-            throw new BaseException("头像上传失败，请重试", 500);
+            throw new BaseException(ErrorCode.SYSTEM_ERROR, "头像上传失败，请重试");
         }
     }
 
@@ -334,17 +347,17 @@ public class SysUserServiceImpl implements SysUserService {
 
     private void validateCaptcha(String captchaKey, String captchaCode) {
         if (!StringUtils.hasText(captchaKey) || !StringUtils.hasText(captchaCode)) {
-            throw new BaseException("验证码参数不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "验证码参数不能为空");
         }
         Long result = redis.executeText(CONSUME_CAPTCHA, List.of(RedisKeys.captcha(captchaKey)), captchaCode);
         if (result == null) {
             throw new IllegalStateException("Redis 未返回验证码校验结果");
         }
         if (result == 0) {
-            throw new BaseException("验证码已过期，请重新获取", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "验证码已过期，请重新获取");
         }
         if (result != 1) {
-            throw new BaseException("验证码错误", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "验证码错误");
         }
     }
 

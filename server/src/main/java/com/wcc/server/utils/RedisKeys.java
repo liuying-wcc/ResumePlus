@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 public final class RedisKeys {
 
     public static final String PREFIX = "resumeplus:";
+    public static final String CAPTCHA_RATE = PREFIX + "rate:captcha:{ip}";
     public static final String LOGIN_RATE = PREFIX + "rate:login:{ip}";
     public static final String REGISTER_RATE = PREFIX + "rate:register:{ip}";
     public static final String REFRESH_RATE = PREFIX + "rate:refresh:{ip}";

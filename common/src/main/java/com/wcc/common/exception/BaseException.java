@@ -1,24 +1,20 @@
 package com.wcc.common.exception;
 
 import lombok.Getter;
+import com.wcc.common.result.ErrorCode;
 
 @Getter
 public class BaseException extends RuntimeException{
 
-    private Integer code;
+    private final ErrorCode errorCode;
 
-    public BaseException(){
+    public BaseException(ErrorCode errorCode) { this(errorCode, errorCode.getMessage()); }
 
+    public BaseException(ErrorCode errorCode, String message) {
+        super(message);
+        this.errorCode = errorCode;
     }
 
-    public BaseException(String msg,Integer code){
-        super(msg);
-        this.code = code;
-    }
-
-    public BaseException(String msg){
-        super(msg);
-        this.code = 500;
-    }
+    public Integer getCode() { return errorCode.getCode(); }
 
 }

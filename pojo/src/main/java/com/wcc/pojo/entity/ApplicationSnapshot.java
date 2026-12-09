@@ -30,7 +30,7 @@ public class ApplicationSnapshot implements Serializable {
 
     private Long applicationId;
 
-    /** 投递瞬间 resume_content 全量模块数据（key: moduleType "1"~"5"） */
+    /** 投递瞬间 resume_content 全量模块数据（schemaVersion=2，content 为有序独立模块列表） */
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> resumeDataJson;
 

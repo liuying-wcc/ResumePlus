@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -37,8 +38,9 @@ public class AuthController {
      * 获取验证码
      */
     @GetMapping("/captcha")
-    public Result<CaptchaVO> captcha() {
-        return Result.ok(sysUserService.generateCaptcha());
+    @RateLimit(key = RedisKeys.CAPTCHA_RATE, limit = RedisPolicy.CAPTCHA_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
+    public Result<CaptchaVO> captcha(@RequestParam(value = "oldCaptchaKey", required = false) String oldCaptchaKey) {
+        return Result.ok(sysUserService.generateCaptcha(oldCaptchaKey));
     }
 
     /**

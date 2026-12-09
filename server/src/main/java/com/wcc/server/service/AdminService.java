@@ -21,13 +21,13 @@ public interface AdminService {
     DashboardVO getDashboard();
 
     /** 用户列表（分页 + 用户名搜索） */
-    PageResult<SysUserVO> listUsers(String username, int page, int size);
+    PageResult<SysUserVO> listUsers(String username, Integer userType, Integer status, int page, int size);
 
     /** 冻结/解冻用户 */
     void updateUserStatus(Long id, Integer status);
 
     /** 全站职位列表（分页 + 关键词搜索） */
-    PageResult<JobListVO> listAllJobs(String keyword, int page, int size);
+    PageResult<JobListVO> listAllJobs(String keyword, Integer status, Integer jobType, int page, int size);
 
     /** 强制下架/恢复职位 */
     void updateJobStatus(Long id, Integer status);

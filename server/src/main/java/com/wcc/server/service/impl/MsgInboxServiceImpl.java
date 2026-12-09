@@ -3,6 +3,7 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.SendMsgDTO;
 import com.wcc.pojo.entity.MsgInbox;
 import com.wcc.pojo.entity.MsgNotice;
@@ -49,10 +50,10 @@ public class MsgInboxServiceImpl implements MsgInboxService {
     @Transactional
     public Long send(Long userId, SendMsgDTO dto) {
         if (dto.getReceiverId() == null || dto.getText() == null || dto.getText().isBlank()) {
-            throw new BaseException("参数不完整", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "参数不完整");
         }
         if (dto.getReceiverId().equals(userId)) {
-            throw new BaseException("不能给自己发消息", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "不能给自己发消息");
         }
         MsgInbox msg = buildMsg(userId, dto.getReceiverId(), MsgTypeEnum.APPLICANT_TO_RECRUITER, dto.getTitle(), dto.getText());
         return insertAndPush(userId, msg);
@@ -117,7 +118,7 @@ public class MsgInboxServiceImpl implements MsgInboxService {
                         .eq(MsgInbox::getReceiverId, userId))
                 .count();
         if (cidCount == null || cidCount == 0) {
-            throw new BaseException("会话不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "会话不存在");
         }
 
         IPage<MsgInbox> msgPage = msgInboxRepository.lambdaQuery()

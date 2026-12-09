@@ -3,6 +3,7 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.config.ResumeStyleConfig;
 import com.wcc.pojo.dto.ApplyDTO;
 import com.wcc.pojo.dto.ApplicationStatusDTO;
@@ -62,6 +63,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ApplicationServiceImpl implements ApplicationService {
 
+    private final com.wcc.server.service.ResumeContentService contentService;
     private final ApplicationRepository applicationRepository;
     private final ApplicationSnapshotRepository applicationSnapshotRepository;
     private final InterviewRepository interviewRepository;
@@ -75,6 +77,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final MsgInboxService msgInboxService;
     private final PayOrderService payOrderService;
     private final RedisUtils redis;
+    private final com.wcc.server.service.ResumePrivacyService privacyService;
 
     /** 免费招聘者每日可查看简历份数上限 */
     private static final int DEFAULT_FREE_DAILY_VIEW_LIMIT = 20;
@@ -85,15 +88,15 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Transactional
     public Long apply(Long userId, ApplyDTO dto) {
         if (dto.getJobId() == null || dto.getResumeId() == null) {
-            throw new BaseException("参数不完整", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "参数不完整");
         }
         Job job = jobRepository.getById(dto.getJobId());
         if (job == null || job.getStatus() != RecruitmentStatusEnum.RECRUITING) {
-            throw new BaseException("职位不存在或已停止招聘", 4001);
+            throw new BaseException(ErrorCode.CONFLICT, "职位不存在或已停止招聘");
         }
         Resume resume = resumeRepository.getById(dto.getResumeId());
         if (resume == null || !resume.getUserId().equals(userId)) {
-            throw new BaseException("简历不存在", 4001);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
 
         // 懒建 applicant 行
@@ -105,7 +108,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .eq(Application::getJobId, dto.getJobId())
                 .count();
         if (dup != null && dup > 0) {
-            throw new BaseException("您已投递过该职位", 4001);
+            throw new BaseException(ErrorCode.ALREADY_APPLIED, "您已投递过该职位");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -126,7 +129,7 @@ public class ApplicationServiceImpl implements ApplicationService {
             applicationRepository.save(app);
         } catch (DuplicateKeyException e) {
             // 唯一索引兜底：并发下重复投递
-            throw new BaseException("您已投递过该职位", 4001);
+            throw new BaseException(ErrorCode.ALREADY_APPLIED, "您已投递过该职位");
         }
 
         // 投递瞬间快照（冻结简历内容 + 模板样式）
@@ -200,8 +203,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Override
     public ApplicationDetailVO getApplicationDetail(Long id, Long userId) {
         Application app = applicationRepository.getById(id);
-        if (app == null) {
-            throw new BaseException("投递不存在", 404);
+        if (app == null || app.getIsDeleted() != 0) {
+            throw new BaseException(ErrorCode.NOT_FOUND, "投递不存在");
         }
         // 申请人或招聘者均可查看
         boolean applicantOwner = app.getApplicantId() != null
@@ -209,7 +212,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         boolean recruiterOwner = app.getRecruiterId() != null
                 && isRecruiterOwner(app.getRecruiterId(), userId);
         if (!applicantOwner && !recruiterOwner) {
-            throw new BaseException("投递不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "投递不存在");
         }
 
         Job job = jobRepository.getById(app.getJobId());
@@ -222,8 +225,6 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .one();
         Map<String, Object> modules = snapshot == null || snapshot.getResumeDataJson() == null
                 ? Map.of() : snapshot.getResumeDataJson();
-        Map<String, Object> basic = modules.get("1") instanceof Map<?, ?> bm
-                ? (Map<String, Object>) bm : Map.of();
 
         List<InterviewVO> interviews = interviewRepository.lambdaQuery()
                 .eq(Interview::getApplicationId, id)
@@ -234,14 +235,13 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .toList();
 
         // 招聘者查看他人投递 → 每日查看限额 + 无权益时手机号脱敏
-        String candidatePhone = str(basic.get("phone"));
         if (recruiterOwner && !applicantOwner) {
             PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
             checkDailyViewLimit(userId, privilege);
-            if (!Boolean.TRUE.equals(privilege.getCanViewPhone())) {
-                candidatePhone = maskPhone(candidatePhone);
-            }
+            modules = privacyService.recruiterSnapshot(app.getResumeId(), userId,
+                    Boolean.TRUE.equals(privilege.getCanViewPhone()), modules);
         }
+        Map<String, Object> basic = com.wcc.server.utils.ModuleDocuments.basic(modules);
 
         return ApplicationDetailVO.builder()
                 .id(app.getId())
@@ -255,7 +255,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .snapshotStyle(snapshot == null ? null : snapshot.getStyleConfigJson())
                 .candidateName(str(basic.get("name")))
                 .candidateTitle(str(basic.get("intent") instanceof Map<?, ?> intent ? intent.get("position") : null))
-                .candidatePhone(candidatePhone)
+                .candidatePhone(str(basic.get("phone")))
                 .candidateEmail(str(basic.get("email")))
                 .interviews(interviews)
                 .build();
@@ -268,12 +268,12 @@ public class ApplicationServiceImpl implements ApplicationService {
         Recruiter recruiter = getRecruiter(userId);
         Application app = getOwnedByRecruiter(id, recruiter.getId());
         if (dto.getStatus() == null) {
-            throw new BaseException("目标状态不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "目标状态不能为空");
         }
         ApplicationStatus statusEnum = resolveStatus(dto.getStatus());
         if (statusEnum == ApplicationStatus.REJECTED
                 && (dto.getFeedbackMsg() == null || dto.getFeedbackMsg().isBlank())) {
-            throw new BaseException("标记不合适时必须填写反馈意见", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "标记不合适时必须填写反馈意见");
         }
         app.setStatus(statusEnum);
         app.setFeedbackMsg(dto.getFeedbackMsg());
@@ -301,7 +301,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         Recruiter recruiter = getRecruiter(userId);
         Application app = getOwnedByRecruiter(id, recruiter.getId());
         if (dto.getInterviewTime() == null) {
-            throw new BaseException("请选择面试时间", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择面试时间");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -344,12 +344,12 @@ public class ApplicationServiceImpl implements ApplicationService {
     public List<InterviewVO> listInterviews(Long id, Long userId) {
         Application app = applicationRepository.getById(id);
         if (app == null) {
-            throw new BaseException("投递不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "投递不存在");
         }
         boolean applicantOwner = app.getApplicantId() != null && isApplicantOwner(app.getApplicantId(), userId);
         boolean recruiterOwner = app.getRecruiterId() != null && isRecruiterOwner(app.getRecruiterId(), userId);
         if (!applicantOwner && !recruiterOwner) {
-            throw new BaseException("投递不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "投递不存在");
         }
         return interviewRepository.lambdaQuery()
                 .eq(Interview::getApplicationId, id)
@@ -367,7 +367,7 @@ public class ApplicationServiceImpl implements ApplicationService {
 
         Interview interview = interviewRepository.getById(interviewId);
         if (interview == null || !interview.getApplicationId().equals(id)) {
-            throw new BaseException("面试不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "面试不存在");
         }
         if (dto.getInterviewTime() != null) interview.setInterviewTime(dto.getInterviewTime());
         if (dto.getLocation() != null) interview.setLocation(dto.getLocation());
@@ -382,14 +382,12 @@ public class ApplicationServiceImpl implements ApplicationService {
     // ==================== 内部方法 ====================
 
     private void createSnapshot(Long applicationId, Long userId, Resume resume) {
+        contentService.initialize(resume.getId(),userId);
         List<ResumeContent> contents = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, resume.getId())
+                .eq(ResumeContent::getResumeId, resume.getId()).eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
                 .list();
-        Map<String, Object> modules = new HashMap<>();
-        for (ResumeContent c : contents) {
-            modules.put(String.valueOf(c.getModuleType().getCode()), c.getModuleData());
-        }
+        Map<String, Object> modules = com.wcc.server.utils.ModuleDocuments.pack(contents, resume.getLanguage());
 
         ResumeStyleConfig style = null;
         if (resume.getTemplateId() != null) {
@@ -428,7 +426,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .eq(Recruiter::getUserId, userId)
                 .one();
         if (recruiter == null) {
-            throw new BaseException("请先完善企业信息", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "请先完善企业信息");
         }
         return recruiter;
     }
@@ -436,19 +434,19 @@ public class ApplicationServiceImpl implements ApplicationService {
     private Application getOwnedByRecruiter(Long id, Long recruiterId) {
         Application app = applicationRepository.getById(id);
         if (app == null || !app.getRecruiterId().equals(recruiterId)) {
-            throw new BaseException("投递不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "投递不存在");
         }
         return app;
     }
 
     private boolean isApplicantOwner(Long applicantId, Long userId) {
         Applicant applicant = applicantRepository.getById(applicantId);
-        return applicant != null && applicant.getUserId().equals(userId);
+        return applicant != null && applicant.getIsDeleted() == 0 && Objects.equals(applicant.getUserId(), userId);
     }
 
     private boolean isRecruiterOwner(Long recruiterId, Long userId) {
         Recruiter recruiter = recruiterRepository.getById(recruiterId);
-        return recruiter != null && recruiter.getUserId().equals(userId);
+        return recruiter != null && recruiter.getIsDeleted() == 0 && Objects.equals(recruiter.getUserId(), userId);
     }
 
     private Map<Long, Job> jobMapByIds(List<Application> apps, Function<Application, Long> idFn) {
@@ -472,7 +470,8 @@ public class ApplicationServiceImpl implements ApplicationService {
         Map<Long, String> result = new HashMap<>();
         for (ApplicationSnapshot s : snapshots) {
             Map<String, Object> modules = s.getResumeDataJson();
-            if (modules != null && modules.get("1") instanceof Map<?, ?> basic) {
+            if (modules != null) {
+                Map<String,Object> basic = com.wcc.server.utils.ModuleDocuments.basic(modules);
                 Object name = basic.get("name");
                 if (name != null) {
                     result.put(s.getApplicationId(), String.valueOf(name));
@@ -488,7 +487,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 return s;
             }
         }
-        throw new BaseException("无效的投递状态: " + code, 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的投递状态: " + code);
     }
 
     private InterviewStatusEnum resolveInterviewStatus(Integer code) {
@@ -497,7 +496,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 return s;
             }
         }
-        throw new BaseException("无效的面试状态: " + code, 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的面试状态: " + code);
     }
 
     private InterviewVO toInterviewVO(Interview i) {
@@ -526,15 +525,8 @@ public class ApplicationServiceImpl implements ApplicationService {
         String key = RedisKeys.dailyResumeView(userId, LocalDate.now());
         long count = redis.increment(key, RedisPolicy.DAILY_VIEW_TTL);
         if (count > limit) {
-            throw new BaseException("今日查看简历已达上限（" + limit + " 份），请升级企业套餐", 4029);
+            throw new BaseException(ErrorCode.LIMIT_EXCEEDED, "今日查看简历已达上限（" + limit + " 份），请升级企业套餐");
         }
     }
 
-    /** 手机号脱敏：13812345678 → 138****5678（长度不足 7 位则不处理） */
-    private String maskPhone(String phone) {
-        if (phone == null || phone.length() < 7) {
-            return phone;
-        }
-        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
-    }
 }

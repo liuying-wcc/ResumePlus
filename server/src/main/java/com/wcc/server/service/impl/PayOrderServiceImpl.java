@@ -3,6 +3,7 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.config.PrivilegeConfig;
 import com.wcc.pojo.dto.CreateOrderDTO;
 import com.wcc.pojo.entity.PayOrder;
@@ -63,11 +64,11 @@ public class PayOrderServiceImpl implements PayOrderService {
     @Transactional
     public OrderVO createOrder(Long userId, CreateOrderDTO dto) {
         if (dto.getProductId() == null || dto.getPayType() == null) {
-            throw new BaseException("参数不完整", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "参数不完整");
         }
         SysProduct product = sysProductRepository.getById(dto.getProductId());
         if (product == null || product.getStatus() != 1) {
-            throw new BaseException("套餐不存在或已下架", 4001);
+            throw new BaseException(ErrorCode.NOT_FOUND, "套餐不存在或已下架");
         }
 
         PayTypeEnum payType = resolvePayType(dto.getPayType());
@@ -107,9 +108,9 @@ public class PayOrderServiceImpl implements PayOrderService {
                     .eq(PayOrder::getUserId, userId)
                     .one();
             if (existing == null) {
-                throw new BaseException("订单不存在", 404);
+                throw new BaseException(ErrorCode.NOT_FOUND, "订单不存在");
             }
-            throw new BaseException("订单已支付，请勿重复支付", 4001);
+            throw new BaseException(ErrorCode.ALREADY_PAID, "订单已支付，请勿重复支付");
         }
 
         // 支付成功 → 激活权益
@@ -148,7 +149,7 @@ public class PayOrderServiceImpl implements PayOrderService {
     public PrivilegeVO getMyPrivilege(Long userId) {
         SysUser user = sysUserRepository.getById(userId);
         if (user == null) {
-            throw new BaseException("用户不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "用户不存在");
         }
         Integer type = user.getUserType().getCode();
         if (type == 1) {
@@ -197,7 +198,7 @@ public class PayOrderServiceImpl implements PayOrderService {
                 .setSql("ai_credits = ai_credits - 1")
                 .update();
         if (!ok) {
-            throw new BaseException("AI 额度已用完，请升级会员", 4001);
+            throw new BaseException(ErrorCode.AI_CREDITS_EXHAUSTED, "AI 额度已用完，请升级会员");
         }
     }
 
@@ -275,7 +276,7 @@ public class PayOrderServiceImpl implements PayOrderService {
                 return p;
             }
         }
-        throw new BaseException("无效的支付方式", 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的支付方式");
     }
 
     private ProductVO toProductVO(SysProduct p) {

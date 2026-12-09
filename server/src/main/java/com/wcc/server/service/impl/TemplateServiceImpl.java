@@ -1,6 +1,7 @@
 package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.entity.Template;
 import com.wcc.pojo.vo.TemplateDetailVO;
 import com.wcc.pojo.vo.TemplateVO;
@@ -32,7 +33,7 @@ public class TemplateServiceImpl implements TemplateService {
     public TemplateDetailVO getTemplateDetail(Long id) {
         Template t = templateRepository.getById(id);
         if (t == null) {
-            throw new BaseException("模板不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
         }
         return TemplateDetailVO.builder()
                 .id(t.getId())
@@ -51,6 +52,7 @@ public class TemplateServiceImpl implements TemplateService {
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
                 .isPremium(t.getIsPremium() == 1)
+                .configJson(t.getConfigJson())
                 .build();
     }
 }

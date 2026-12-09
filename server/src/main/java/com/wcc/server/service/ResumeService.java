@@ -9,7 +9,7 @@ import com.wcc.pojo.vo.ResumeListVO;
 public interface ResumeService {
 
     /**
-     * 新建简历（自动初始化 5 个空内容模块）
+     * 新建简历（仅创建主记录，内容模块在首次保存时创建）
      *
      * @return 新简历 ID
      */
@@ -21,7 +21,7 @@ public interface ResumeService {
     PageResult<ResumeListVO> listResumes(Long userId, int page, int size);
 
     /**
-     * 简历详情（含全部内容模块）
+     * 简历详情（含已保存的内容模块）
      */
     ResumeDetailVO getResumeDetail(Long id, Long userId);
 

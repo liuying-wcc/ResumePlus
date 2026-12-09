@@ -1,9 +1,11 @@
 package com.wcc.server.aspect;
 
-import com.wcc.server.annotation.AuditLog;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.wcc.common.context.UserContext;
 import com.wcc.pojo.entity.SysOperLog;
+import com.wcc.server.annotation.AuditLog;
 import com.wcc.server.repository.SysOperLogRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 操作审计切面：方法成功后写入审计日志
@@ -25,6 +28,9 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 @Slf4j
 public class AuditLogAspect {
+
+    private static final List<String> SENSITIVE_FIELDS = List.of(
+            "password", "confirmPassword", "oldPassword", "newPassword", "captchaCode", "refreshToken");
 
     private final SysOperLogRepository sysOperLogRepository;
     private final ObjectMapper objectMapper;
@@ -58,10 +64,22 @@ public class AuditLogAspect {
             return "";
         }
         try {
-            String json = objectMapper.writeValueAsString(args[0]);
+            JsonNode detail = objectMapper.valueToTree(args[0]);
+            removeSensitiveFields(detail);
+            String json = objectMapper.writeValueAsString(detail);
             return json.length() > 400 ? json.substring(0, 400) : json;
         } catch (Exception e) {
-            return String.valueOf(args[0]);
+            // 序列化失败时不回退到 DTO.toString()，避免敏感字段进入日志。
+            return "";
+        }
+    }
+
+    private void removeSensitiveFields(JsonNode node) {
+        if (node instanceof ObjectNode objectNode) {
+            objectNode.remove(SENSITIVE_FIELDS);
+        }
+        if (node != null && node.isContainerNode()) {
+            node.forEach(this::removeSensitiveFields);
         }
     }
 

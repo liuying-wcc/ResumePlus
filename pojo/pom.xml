@@ -20,6 +20,11 @@
 
     <dependencies>
 
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+        </dependency>
+
         <!-- MyBatis-Plus（实体注解 / JSON TypeHandler / 分页 IPage 都需要） -->
         <dependency>
             <groupId>com.baomidou</groupId>
@@ -35,12 +40,6 @@
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-extension</artifactId>
             <version>3.5.5</version>
-        </dependency>
-
-        <!-- Jackson 注解（DTO 敏感字段脱敏 WRITE_ONLY） -->
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-annotations</artifactId>
         </dependency>
     </dependencies>
 

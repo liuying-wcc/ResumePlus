@@ -65,9 +65,11 @@ public class AdminController {
     @RequireAdminType({0, 1})
     public Result<PageResult<SysUserVO>> listUsers(
             @RequestParam(required = false) String username,
+            @RequestParam(required = false) Integer userType,
+            @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return Result.ok(adminService.listUsers(username, page, size));
+        return Result.ok(adminService.listUsers(username, userType, status, page, size));
     }
 
     /**
@@ -90,10 +92,13 @@ public class AdminController {
     @GetMapping("/companies")
     @RequireAdminType({0, 2})
     public Result<PageResult<CompanyVO>> listCompanies(
-            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "1") Integer status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String industry,
+            @RequestParam(required = false) String companyScale,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return Result.ok(companyService.listCompanies(status == null ? 1 : status, page, size));
+        return Result.ok(companyService.listCompanies(status == -1 ? null : status, keyword, industry, companyScale, page, size));
     }
 
     /**
@@ -117,9 +122,11 @@ public class AdminController {
     @RequireAdminType({0, 2})
     public Result<PageResult<JobListVO>> listAllJobs(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) Integer jobType,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return Result.ok(adminService.listAllJobs(keyword, page, size));
+        return Result.ok(adminService.listAllJobs(keyword, status, jobType, page, size));
     }
 
     /**

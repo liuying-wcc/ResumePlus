@@ -1,6 +1,7 @@
 package com.wcc.server.security;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.vo.TokenVO;
 import com.wcc.server.utils.RedisKeys;
 import com.wcc.server.utils.RedisPolicy;
@@ -45,7 +46,7 @@ public class RefreshTokenSessionService {
                 String.valueOf(remainingMillis(candidate)), String.valueOf(RedisPolicy.REFRESH_GRACE_TTL.toMillis()),
                 oldRefreshTokenId, String.valueOf(System.currentTimeMillis()));
         if (result == null || result.size() != 2) {
-            throw new BaseException("登录已过期，请重新登录", 401);
+            throw new BaseException(ErrorCode.UNAUTHENTICATED, "登录已过期，请重新登录");
         }
         return new TokenVO((String) result.get(0), (String) result.get(1));
     }

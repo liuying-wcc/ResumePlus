@@ -2,6 +2,7 @@ package com.wcc.server.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.result.Result;
+import com.wcc.common.result.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -28,11 +29,11 @@ public class AccessDeniedHandlerImpl implements AccessDeniedHandler {
             HttpServletResponse response,
             AccessDeniedException accessDeniedException
     ) throws IOException {
-        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setStatus(ErrorCode.FORBIDDEN.getHttpStatus());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-        Result<String> result = Result.fail(403, "权限不足");
+        Result<String> result = Result.fail(ErrorCode.FORBIDDEN.getCode(), ErrorCode.FORBIDDEN.getMessage());
         response.getWriter().write(objectMapper.writeValueAsString(result));
     }
 }

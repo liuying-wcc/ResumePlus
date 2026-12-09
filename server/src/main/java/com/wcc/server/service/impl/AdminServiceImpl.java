@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.AdminDTO;
 import com.wcc.pojo.dto.TemplateDTO;
 import com.wcc.pojo.entity.Applicant;
@@ -35,6 +36,7 @@ import com.wcc.server.repository.SysAdminRepository;
 import com.wcc.server.repository.SysUserRepository;
 import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.AdminService;
+import com.wcc.server.service.TemplateConfigService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -61,6 +63,7 @@ public class AdminServiceImpl implements AdminService {
     private final ApplicationRepository applicationRepository;
     private final InterviewRepository interviewRepository;
     private final TemplateRepository templateRepository;
+    private final TemplateConfigService templateConfigService;
     private final SysAdminRepository sysAdminRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -221,9 +224,11 @@ public class AdminServiceImpl implements AdminService {
     }
 
     @Override
-    public PageResult<SysUserVO> listUsers(String username, int page, int size) {
+    public PageResult<SysUserVO> listUsers(String username, Integer userType, Integer status, int page, int size) {
         IPage<SysUser> userPage = sysUserRepository.lambdaQuery()
                 .like(StringUtils.hasText(username), SysUser::getUserName, username)
+                .eq(userType != null, SysUser::getUserType, userType)
+                .eq(status != null, SysUser::getStatus, status)
                 .orderByDesc(SysUser::getCreateTime)
                 .page(new Page<>(page, size));
 
@@ -243,10 +248,10 @@ public class AdminServiceImpl implements AdminService {
     public void updateUserStatus(Long id, Integer status) {
         SysUser user = sysUserRepository.getById(id);
         if (user == null) {
-            throw new BaseException("用户不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "用户不存在");
         }
         if (status == null || (status != 0 && status != 1)) {
-            throw new BaseException("无效的状态", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的状态");
         }
         user.setStatus(status.byteValue());
         user.setUpdateTime(LocalDateTime.now());
@@ -254,9 +259,11 @@ public class AdminServiceImpl implements AdminService {
     }
 
     @Override
-    public PageResult<JobListVO> listAllJobs(String keyword, int page, int size) {
+    public PageResult<JobListVO> listAllJobs(String keyword, Integer status, Integer jobType, int page, int size) {
         IPage<Job> jobPage = jobRepository.lambdaQuery()
                 .like(StringUtils.hasText(keyword), Job::getTitle, keyword)
+                .eq(status != null, Job::getStatus, status)
+                .eq(jobType != null, Job::getJobType, jobType)
                 .orderByDesc(Job::getCreateTime)
                 .page(new Page<>(page, size));
 
@@ -288,7 +295,7 @@ public class AdminServiceImpl implements AdminService {
     public void updateJobStatus(Long id, Integer status) {
         Job job = jobRepository.getById(id);
         if (job == null) {
-            throw new BaseException("职位不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "职位不存在");
         }
         for (RecruitmentStatusEnum s : RecruitmentStatusEnum.values()) {
             if (s.getCode().equals(status)) {
@@ -298,7 +305,7 @@ public class AdminServiceImpl implements AdminService {
                 return;
             }
         }
-        throw new BaseException("无效的职位状态", 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的职位状态");
     }
 
     // ==================== 模板管理 ====================
@@ -330,14 +337,14 @@ public class AdminServiceImpl implements AdminService {
     @Override
     public Long createTemplate(Long adminId, TemplateDTO dto) {
         if (dto.getName() == null || dto.getName().isBlank()) {
-            throw new BaseException("模板名称不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模板名称不能为空");
         }
         LocalDateTime now = LocalDateTime.now();
         Template t = Template.builder()
                 .name(dto.getName())
                 .thumbnail(dto.getThumbnail())
                 .category(dto.getCategory())
-                .configJson(dto.getConfigJson())
+                .configJson(templateConfigService.normalize(dto.getConfigJson()))
                 .isPremium(dto.getIsPremium() != null && dto.getIsPremium() ? (byte) 1 : (byte) 0)
                 .createTime(now)
                 .updateTime(now)
@@ -355,7 +362,7 @@ public class AdminServiceImpl implements AdminService {
         if (dto.getName() != null && !dto.getName().isBlank()) t.setName(dto.getName());
         if (dto.getThumbnail() != null) t.setThumbnail(dto.getThumbnail());
         if (dto.getCategory() != null) t.setCategory(dto.getCategory());
-        if (dto.getConfigJson() != null) t.setConfigJson(dto.getConfigJson());
+        if (dto.getConfigJson() != null) t.setConfigJson(templateConfigService.normalize(dto.getConfigJson()));
         if (dto.getIsPremium() != null) t.setIsPremium(dto.getIsPremium() ? (byte) 1 : (byte) 0);
         t.setUpdateTime(LocalDateTime.now());
         t.setUpdateUser(adminId);
@@ -393,18 +400,18 @@ public class AdminServiceImpl implements AdminService {
     @Override
     public void createAdmin(AdminDTO dto) {
         if (!StringUtils.hasText(dto.getUsername()) || !StringUtils.hasText(dto.getPassword())) {
-            throw new BaseException("用户名和密码不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "用户名和密码不能为空");
         }
         Integer type = dto.getAdminType();
         if (type == null || AdminTypeEnum.fromCode(type) == null) {
-            throw new BaseException("请选择正确的管理员职能", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择正确的管理员职能");
         }
         Long exist = sysUserRepository.lambdaQuery()
                 .eq(SysUser::getUserName, dto.getUsername())
                 .eq(SysUser::getIsDeleted, (byte) 0)
                 .count();
         if (exist != null && exist > 0) {
-            throw new BaseException("用户名已存在", 4001);
+            throw new BaseException(ErrorCode.DUPLICATE_NAME, "用户名已存在");
         }
         LocalDateTime now = LocalDateTime.now();
         SysUser user = SysUser.builder()
@@ -430,12 +437,12 @@ public class AdminServiceImpl implements AdminService {
         SysAdmin admin = getAdminOrThrow(id);
         Integer type = dto.getAdminType();
         if (type != null && AdminTypeEnum.fromCode(type) == null) {
-            throw new BaseException("请选择正确的管理员职能", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择正确的管理员职能");
         }
         // 防止把自己从超级管理员降级锁死
         if (type != null && type != 0 && admin.getUserId().equals(UserContext.getUserId())
                 && admin.getAdminType() != null && admin.getAdminType().getCode() == 0) {
-            throw new BaseException("不能移除自己的超级管理员身份", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "不能移除自己的超级管理员身份");
         }
         if (type != null) {
             admin.setAdminType(AdminTypeEnum.fromCode(type));
@@ -459,7 +466,7 @@ public class AdminServiceImpl implements AdminService {
     public void deleteAdmin(Long id) {
         SysAdmin admin = getAdminOrThrow(id);
         if (admin.getUserId().equals(UserContext.getUserId())) {
-            throw new BaseException("不能删除自己的账号", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "不能删除自己的账号");
         }
         sysAdminRepository.removeById(admin.getId());
         sysUserRepository.removeById(admin.getUserId());
@@ -468,7 +475,7 @@ public class AdminServiceImpl implements AdminService {
     private SysAdmin getAdminOrThrow(Long id) {
         SysAdmin admin = sysAdminRepository.getById(id);
         if (admin == null || admin.getIsDeleted() == 1) {
-            throw new BaseException("管理员不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "管理员不存在");
         }
         return admin;
     }
@@ -478,7 +485,7 @@ public class AdminServiceImpl implements AdminService {
     private Template getTemplateOrThrow(Long id) {
         Template t = templateRepository.getById(id);
         if (t == null) {
-            throw new BaseException("模板不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
         }
         return t;
     }
@@ -490,6 +497,7 @@ public class AdminServiceImpl implements AdminService {
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
                 .isPremium(t.getIsPremium() == 1)
+                .configJson(t.getConfigJson())
                 .build();
     }
 }

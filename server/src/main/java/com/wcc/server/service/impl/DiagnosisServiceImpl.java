@@ -1,6 +1,7 @@
 package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.entity.Diagnosis;
 import com.wcc.pojo.entity.Resume;
 import com.wcc.pojo.entity.ResumeContent;
@@ -26,6 +27,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class DiagnosisServiceImpl implements DiagnosisService {
 
+    private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final DiagnosisRepository diagnosisRepository;
@@ -41,23 +43,23 @@ public class DiagnosisServiceImpl implements DiagnosisService {
     public DiagnosisVO getOrCreateDiagnosis(Long resumeId, Long userId) {
         Resume resume = getOwnedResume(resumeId, userId);
 
+        contentService.initialize(resumeId,userId);
+
         // 缓存：最新记录 24h 内直接返回
         Diagnosis latest = findLatest(resumeId);
         if (latest != null && latest.getCreateTime() != null
-                && latest.getCreateTime().isAfter(LocalDateTime.now().minusHours(CACHE_HOURS))) {
+                && latest.getCreateTime().isAfter(LocalDateTime.now().minusHours(CACHE_HOURS))
+                && (resume.getLastCompileTime()==null || !latest.getCreateTime().isBefore(resume.getLastCompileTime()))) {
             return toVO(latest);
         }
 
         // 组装模块数据 → 规则评分
         List<ResumeContent> contents = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, resumeId)
+                .eq(ResumeContent::getResumeId, resumeId).eq(ResumeContent::getIsDeleted, 0)
                 .list();
-        Map<String, Object> modules = new HashMap<>();
-        for (ResumeContent c : contents) {
-            modules.put(String.valueOf(c.getModuleType().getCode()), c.getModuleData());
-        }
+        Map<String, Object> modules = com.wcc.server.utils.ModuleDocuments.pack(contents);
 
-        RuleScoreEngine.ScoreResult result = scoreEngine.score(modules, resume.getTargetJob());
+        RuleScoreEngine.ScoreResult result = scoreEngine.score(com.wcc.server.utils.ModuleDocuments.scoring(modules), resume.getTargetJob());
 
         Diagnosis diagnosis = Diagnosis.builder()
                 .resumeId(resumeId)
@@ -99,7 +101,7 @@ public class DiagnosisServiceImpl implements DiagnosisService {
     private Resume getOwnedResume(Long resumeId, Long userId) {
         Resume resume = resumeRepository.getById(resumeId);
         if (resume == null || !resume.getUserId().equals(userId)) {
-            throw new BaseException("简历不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
         return resume;
     }

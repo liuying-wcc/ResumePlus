@@ -1,6 +1,5 @@
 package com.wcc.pojo.dto;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -11,7 +10,6 @@ import java.io.Serializable;
 @Data
 public class RefreshTokenDTO implements Serializable {
 
-    /** Refresh Token（WRITE_ONLY 避免序列化进审计日志） */
-    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    /** Refresh Token */
     private String refreshToken;
 }

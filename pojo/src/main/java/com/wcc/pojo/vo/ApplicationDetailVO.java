@@ -37,7 +37,7 @@ public class ApplicationDetailVO {
 
     private LocalDateTime createTime;
 
-    /** 快照：投递瞬间简历模块数据（key: moduleType "1"~"5"） */
+    /** 快照：投递瞬间简历模块数据（schemaVersion=2，content 为有序独立模块列表） */
     private Map<String, Object> snapshotModules;
 
     /** 快照：投递瞬间模板样式 */

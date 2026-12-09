@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 @TableName("resume_privacy")
 public class ResumePrivacy implements Serializable {
 
-    @TableId(type = IdType.AUTO )
+    @TableId(type = IdType.ASSIGN_ID)
     private Long id;
 
     private Long resumeId;

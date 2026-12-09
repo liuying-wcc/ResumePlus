@@ -3,6 +3,7 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.JobCreateDTO;
 import com.wcc.pojo.dto.JobUpdateDTO;
 import com.wcc.pojo.entity.Company;
@@ -83,7 +84,7 @@ public class JobServiceImpl implements JobService {
     public JobDetailVO getPublicJob(Long id) {
         Job job = jobRepository.getById(id);
         if (job == null) {
-            throw new BaseException("职位不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "职位不存在");
         }
         Company company = job.getCompanyId() == null
                 ? null : companyRepository.getById(job.getCompanyId());
@@ -98,13 +99,13 @@ public class JobServiceImpl implements JobService {
 
         // 企业已认证才能发布职位
         if (company == null || company.getAuthStatus() != (byte) 2) {
-            throw new BaseException("企业未认证，暂不能发布职位", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "企业未认证，暂不能发布职位");
         }
         if (dto.getTitle() == null || dto.getTitle().isBlank()) {
-            throw new BaseException("职位名称不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "职位名称不能为空");
         }
         if (dto.getJobType() == null) {
-            throw new BaseException("请选择招聘类型", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择招聘类型");
         }
 
         // 发布数量限制：免费默认 5 个，VIP 按套餐 maxJobCount
@@ -113,7 +114,7 @@ public class JobServiceImpl implements JobService {
                 .count();
         int maxJobs = getMaxJobCount(userId);
         if (jobCount != null && jobCount >= maxJobs) {
-            throw new BaseException("职位数量已达上限（最多 " + maxJobs + " 个），请升级企业套餐", 4001);
+            throw new BaseException(ErrorCode.JOB_CAPACITY_EXCEEDED, "职位数量已达上限（最多 " + maxJobs + " 个），请升级企业套餐");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -174,7 +175,7 @@ public class JobServiceImpl implements JobService {
         Company company = recruiter.getCompanyId() == null
                 ? null : companyRepository.getById(recruiter.getCompanyId());
         if (company == null || company.getAuthStatus() != (byte) 2) {
-            throw new BaseException("企业未认证，暂不能维护职位", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "企业未认证，暂不能维护职位");
         }
         Job job = getOwnedJob(id, userId);
         if (dto.getTitle() != null && !dto.getTitle().isBlank()) job.setTitle(dto.getTitle());
@@ -222,7 +223,7 @@ public class JobServiceImpl implements JobService {
                 .eq(Recruiter::getUserId, userId)
                 .one();
         if (recruiter == null) {
-            throw new BaseException("请先完善企业信息", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "请先完善企业信息");
         }
         return recruiter;
     }
@@ -231,7 +232,7 @@ public class JobServiceImpl implements JobService {
         Recruiter recruiter = getRecruiter(userId);
         Job job = jobRepository.getById(id);
         if (job == null || !job.getRecruiterId().equals(recruiter.getId())) {
-            throw new BaseException("职位不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "职位不存在");
         }
         return job;
     }
@@ -242,7 +243,7 @@ public class JobServiceImpl implements JobService {
                 return e;
             }
         }
-        throw new BaseException("无效的招聘类型: " + code, 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的招聘类型: " + code);
     }
 
     private RecruitmentStatusEnum resolveStatus(Integer code) {
@@ -251,7 +252,7 @@ public class JobServiceImpl implements JobService {
                 return e;
             }
         }
-        throw new BaseException("无效的职位状态: " + code, 4001);
+        throw new BaseException(ErrorCode.INVALID_ARGUMENT, "无效的职位状态: " + code);
     }
 
     private JobListVO toListVO(Job j, String companyName) {

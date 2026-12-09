@@ -3,6 +3,7 @@ package com.wcc.server.aspect;
 import com.wcc.server.annotation.RateLimit;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +34,7 @@ public class RateLimitAspect {
         long count = redis.increment(key, Duration.ofSeconds(rateLimit.window()));
         if (count > rateLimit.limit()) {
             log.warn("接口限流触发: key={}, count={}", key, count);
-            throw new BaseException("请求过于频繁，请稍后再试", 4029);
+            throw new BaseException(ErrorCode.LIMIT_EXCEEDED, "请求过于频繁，请稍后再试");
         }
         return pjp.proceed();
     }

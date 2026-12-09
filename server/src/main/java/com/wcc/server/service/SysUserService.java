@@ -14,9 +14,9 @@ import org.springframework.web.multipart.MultipartFile;
 public interface SysUserService {
 
     /**
-     * 生成验证码（存 Redis，5 分钟有效）
+     * 生成验证码（存 Redis，5 分钟有效）；刷新时原子删除旧验证码。
      */
-    CaptchaVO generateCaptcha();
+    CaptchaVO generateCaptcha(String oldCaptchaKey);
 
     /**
      * 登录：校验验证码 → Spring Security 认证 → 签发双 Token（Access 2h + Refresh 7d）

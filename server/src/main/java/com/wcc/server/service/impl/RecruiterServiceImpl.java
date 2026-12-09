@@ -1,6 +1,7 @@
 package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.CompanyDTO;
 import com.wcc.pojo.entity.Company;
 import com.wcc.pojo.entity.Recruiter;
@@ -49,13 +50,13 @@ public class RecruiterServiceImpl implements RecruiterService {
     public void submitCompany(Long userId, CompanyDTO dto) {
         // 提交认证必填校验
         if (dto.getCompanyName() == null || dto.getCompanyName().isBlank()) {
-            throw new BaseException("企业名称不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "企业名称不能为空");
         }
         if (dto.getIndustry() == null || dto.getIndustry().isBlank()) {
-            throw new BaseException("所属行业不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "所属行业不能为空");
         }
         if (dto.getLicenseImg() == null || dto.getLicenseImg().isBlank()) {
-            throw new BaseException("请上传营业执照", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请上传营业执照");
         }
 
         Recruiter recruiter = getOrCreateRecruiter(userId, dto);
@@ -145,7 +146,7 @@ public class RecruiterServiceImpl implements RecruiterService {
                 .ne(excludeId != null, Company::getId, excludeId)
                 .count();
         if (count != null && count > 0) {
-            throw new BaseException("企业名称已存在", 4001);
+            throw new BaseException(ErrorCode.DUPLICATE_NAME, "企业名称已存在");
         }
     }
 

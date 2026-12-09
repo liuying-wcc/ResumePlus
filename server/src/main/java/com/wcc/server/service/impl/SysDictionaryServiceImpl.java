@@ -1,6 +1,7 @@
 package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.DictDTO;
 import com.wcc.pojo.entity.SysDictionary;
 import com.wcc.pojo.vo.DictItemVO;
@@ -55,7 +56,7 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
                 .eq(SysDictionary::getCode, dto.getCode())
                 .count();
         if (exist != null && exist > 0) {
-            throw new BaseException("该类型下已存在相同键值", 4001);
+            throw new BaseException(ErrorCode.DUPLICATE_NAME, "该类型下已存在相同键值");
         }
         LocalDateTime now = LocalDateTime.now();
         dictRepository.save(SysDictionary.builder()
@@ -76,7 +77,7 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
     public void update(Long id, DictDTO dto, Long userId) {
         SysDictionary dict = dictRepository.getById(id);
         if (dict == null) {
-            throw new BaseException("字典项不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "字典项不存在");
         }
         validate(dto);
         if (dto.getLabel() != null) dict.setLabel(dto.getLabel());
@@ -96,13 +97,13 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
 
     private void validate(DictDTO dto) {
         if (dto.getType() == null || dto.getType().isBlank()) {
-            throw new BaseException("字典类型不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "字典类型不能为空");
         }
         if (!StringUtils.hasText(dto.getCode())) {
-            throw new BaseException("字典键不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "字典键不能为空");
         }
         if (!StringUtils.hasText(dto.getLabel())) {
-            throw new BaseException("字典值不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "字典值不能为空");
         }
     }
 }

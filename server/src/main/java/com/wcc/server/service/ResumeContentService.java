@@ -1,13 +1,10 @@
 package com.wcc.server.service;
-
-import java.util.Map;
-
+import com.wcc.pojo.vo.ContentVO;
+import java.util.*;
 public interface ResumeContentService {
-
-    /**
-     * 更新指定模块内容（upsert：存在则覆盖，不存在则新建）
-     * <p>
-     * 同时刷新简历的 lastCompileTime。
-     */
-    void updateModule(Long resumeId, Long userId, Integer moduleType, Map<String, Object> moduleData);
+    ContentVO createModule(Long resumeId, Long userId, Map<String,Object> data);
+    void updateModule(Long resumeId, Long userId, Long contentId, Map<String,Object> data);
+    void deleteModule(Long resumeId, Long userId, Long contentId);
+    void reorder(Long resumeId, Long userId, List<Long> ids);
+    void initialize(Long resumeId, Long userId);
 }

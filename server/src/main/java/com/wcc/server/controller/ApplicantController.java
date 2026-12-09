@@ -2,6 +2,8 @@ package com.wcc.server.controller;
 
 import com.wcc.common.context.UserContext;
 import com.wcc.common.result.Result;
+import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.ApplyDTO;
 import com.wcc.pojo.dto.ContentUpdateDTO;
 import com.wcc.pojo.dto.ResumeCreateDTO;
@@ -64,7 +66,7 @@ public class ApplicantController {
     }
 
     /**
-     * 新建简历（自动初始化 5 个空模块）
+     * 新建简历并初始化内置模块
      */
     @PostMapping("/resumes")
     public Result<Long> createResume(@RequestBody ResumeCreateDTO dto) {
@@ -125,14 +127,22 @@ public class ApplicantController {
         return Result.ok(null);
     }
 
-    /**
-     * 更新简历内容模块（自动保存）
-     */
-    @PutMapping("/resumes/{id}/content")
-    public Result<?> updateContent(@PathVariable Long id, @RequestBody ContentUpdateDTO dto) {
-        Long userId = UserContext.getUserId();
-        resumeContentService.updateModule(id, userId, dto.getModuleType(), dto.getModuleData());
-        return Result.ok(null);
+    @PostMapping("/resumes/{id}/content")
+    public Result<com.wcc.pojo.vo.ContentVO> createContent(@PathVariable Long id, @RequestBody ContentUpdateDTO dto) {
+        if (dto.getModuleType()!=null && dto.getModuleType()!=6) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "仅支持新增自定义模块");
+        return Result.ok(resumeContentService.createModule(id, UserContext.getUserId(), dto.getModuleData()));
+    }
+    @PutMapping("/resumes/{id}/content/order")
+    public Result<?> orderContent(@PathVariable Long id, @RequestBody java.util.List<Long> ids) {
+        resumeContentService.reorder(id,UserContext.getUserId(),ids); return Result.ok(null);
+    }
+    @PutMapping("/resumes/{id}/content/{contentId}")
+    public Result<?> updateContent(@PathVariable Long id,@PathVariable Long contentId,@RequestBody ContentUpdateDTO dto) {
+        resumeContentService.updateModule(id,UserContext.getUserId(),contentId,dto.getModuleData()); return Result.ok(null);
+    }
+    @DeleteMapping("/resumes/{id}/content/{contentId}")
+    public Result<?> deleteContent(@PathVariable Long id,@PathVariable Long contentId) {
+        resumeContentService.deleteModule(id,UserContext.getUserId(),contentId); return Result.ok(null);
     }
 
     /**

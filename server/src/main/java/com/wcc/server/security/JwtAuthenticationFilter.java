@@ -3,6 +3,9 @@ package com.wcc.server.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.result.Result;
+import com.wcc.common.result.ErrorCode;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -81,6 +84,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     // 黑名单 token 访问 /auth/**：按匿名放行（token 已注销，不设置认证上下文）
                 }
 
+            } catch (DataAccessResourceFailureException e) {
+                log.error("认证依赖服务不可用", e);
+                SecurityContextHolder.clearContext();
+                UserContext.remove();
+                writeFailure(response, ErrorCode.SERVICE_UNAVAILABLE, ErrorCode.SERVICE_UNAVAILABLE.getMessage());
+                return;
+            } catch (QueryTimeoutException e) {
+                log.error("认证依赖服务超时", e);
+                SecurityContextHolder.clearContext();
+                UserContext.remove();
+                writeFailure(response, ErrorCode.SERVICE_UNAVAILABLE, ErrorCode.SERVICE_UNAVAILABLE.getMessage());
+                return;
             } catch (Exception e) {
                 log.warn("JWT 解析失败: {}", e.getMessage());
                 SecurityContextHolder.clearContext();
@@ -110,10 +125,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * 直接输出 401 JSON（用于黑名单拦截，不走 ExceptionHandler）
      */
     private void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        writeFailure(response, ErrorCode.UNAUTHENTICATED, message);
+    }
+
+    private void writeFailure(HttpServletResponse response, ErrorCode code, String message) throws IOException {
+        response.setStatus(code.getHttpStatus());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        Result<?> result = Result.fail(401, message);
+        Result<?> result = Result.fail(code.getCode(), message);
         response.getWriter().write(objectMapper.writeValueAsString(result));
     }
 }

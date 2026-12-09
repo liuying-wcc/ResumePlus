@@ -20,7 +20,7 @@ public class ShareDataVO {
     /** 简历名称 */
     private String title;
 
-    /** 模块内容，key 为 moduleType（"1"~"5"） */
+    /** 模块内容，schemaVersion=2，content 为有序独立模块列表 */
     private Map<String, Object> modules;
 
     /** 模板样式配置（换肤） */

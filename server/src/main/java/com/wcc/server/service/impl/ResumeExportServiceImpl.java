@@ -9,6 +9,7 @@ import com.microsoft.playwright.PlaywrightException;
 import com.microsoft.playwright.options.Margin;
 import com.microsoft.playwright.options.Media;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.entity.Resume;
 import com.wcc.pojo.entity.ResumeContent;
 import com.wcc.pojo.entity.Template;
@@ -34,6 +35,7 @@ import java.util.Map;
 @Slf4j
 public class ResumeExportServiceImpl implements ResumeExportService {
 
+    private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
@@ -41,13 +43,14 @@ public class ResumeExportServiceImpl implements ResumeExportService {
 
     private final ResumePlusProperties resumePlusProperties;
 
-    public ResumeExportServiceImpl(ResumeRepository resumeRepository,
+    public ResumeExportServiceImpl(com.wcc.server.service.ResumeContentService contentService, ResumeRepository resumeRepository,
                                    ResumeContentRepository resumeContentRepository,
                                    TemplateRepository templateRepository,
                                    ObjectMapper objectMapper,
                                    ResumePlusProperties resumePlusProperties) {
         Assert.notNull(resumePlusProperties.getExport().getPrintPageUrl(),
                 "resumeplus.export.print-page-url must be configured");
+        this.contentService = contentService;
         this.resumeRepository = resumeRepository;
         this.resumeContentRepository = resumeContentRepository;
         this.templateRepository = templateRepository;
@@ -60,8 +63,10 @@ public class ResumeExportServiceImpl implements ResumeExportService {
         // 1. 校验简历归属
         Resume resume = resumeRepository.getById(resumeId);
         if (resume == null || !resume.getUserId().equals(userId)) {
-            throw new BaseException("简历不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
+
+        contentService.initialize(resumeId,userId);
 
         // 2. 查模板
         Template template = resume.getTemplateId() == null
@@ -69,17 +74,12 @@ public class ResumeExportServiceImpl implements ResumeExportService {
 
         // 3. 查内容模块
         List<ResumeContent> contents = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, resumeId)
+                .eq(ResumeContent::getResumeId, resumeId).eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
                 .list();
 
         // 4. 只组装数据，布局和富文本展示统一复用前端 ResumeRender。
-        Map<String, Object> modules = new HashMap<>();
-        for (ResumeContent content : contents) {
-            if (content.getModuleData() != null) {
-                modules.put(String.valueOf(content.getModuleType().getCode()), content.getModuleData());
-            }
-        }
+        Map<String, Object> modules = com.wcc.server.utils.ModuleDocuments.pack(contents, resume.getLanguage());
         Map<String, Object> payload = new HashMap<>();
         payload.put("modules", modules);
         payload.put("templateConfig", template == null ? null : template.getConfigJson());
@@ -100,7 +100,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                         new BrowserType.LaunchOptions().setHeadless(true));
             } catch (PlaywrightException e) {
                 log.error("PDF 导出服务不可用：Chromium 浏览器未安装或无法启动", e);
-                throw new BaseException("PDF 导出服务不可用：Chromium 浏览器未安装或无法启动，请联系管理员", 503);
+                throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 导出服务不可用：Chromium 浏览器未安装或无法启动，请联系管理员");
             }
             try (Browser browser = chromium) {
                 Page page = browser.newPage();
@@ -109,7 +109,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                 page.emulateMedia(new Page.EmulateMediaOptions().setMedia(Media.PRINT));
                 var response = page.navigate(resumePlusProperties.getExport().getPrintPageUrl());
                 if (response == null || !response.ok()) {
-                    throw new BaseException("PDF 打印页面不可用，请联系管理员检查前端部署", 503);
+                    throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 打印页面不可用，请联系管理员检查前端部署");
                 }
                 page.waitForFunction("() => typeof window.__renderResume === 'function'");
                 // 通过参数传递数据，避免把用户内容拼接为可执行脚本；等待 Vue、字体和图片就绪。
@@ -128,7 +128,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
             throw e;
         } catch (Exception e) {
             log.error("PDF 导出失败", e);
-            throw new BaseException("PDF 导出失败，请联系管理员检查 PDF 渲染服务", 500);
+            throw new BaseException(ErrorCode.SYSTEM_ERROR, "PDF 导出失败，请联系管理员检查 PDF 渲染服务");
         }
     }
 

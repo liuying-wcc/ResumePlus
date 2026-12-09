@@ -35,6 +35,12 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         // 头像等上传文件访问：/uploads/** → 磁盘 uploads 目录
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations(Paths.get(resumePlusProperties.getUploadDir()).toAbsolutePath().toUri().toString());
+                .addResourceLocations(uploadResourceLocation(resumePlusProperties.getUploadDir()));
+    }
+
+    static String uploadResourceLocation(String uploadDir) {
+        String location = Paths.get(uploadDir).toAbsolutePath().normalize().toUri().toString();
+        // 目录尚未创建时 Path.toUri() 不补斜杠；Spring 会将最后一段当作文件名替换。
+        return location.endsWith("/") ? location : location + "/";
     }
 }

@@ -3,12 +3,12 @@ package com.wcc.server.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.ResumeCreateDTO;
 import com.wcc.pojo.dto.ResumeUpdateDTO;
 import com.wcc.pojo.entity.Resume;
 import com.wcc.pojo.entity.ResumeContent;
 import com.wcc.pojo.entity.Template;
-import com.wcc.pojo.enums.ModuleTypeEnum;
 import com.wcc.pojo.vo.ContentVO;
 import com.wcc.pojo.vo.PageResult;
 import com.wcc.pojo.vo.ResumeDetailVO;
@@ -24,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +34,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ResumeServiceImpl implements ResumeService {
 
+    private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
@@ -46,14 +46,14 @@ public class ResumeServiceImpl implements ResumeService {
     @Transactional
     public Long createResume(Long userId, ResumeCreateDTO dto) {
         if (dto.getTitle() == null || dto.getTitle().isBlank()) {
-            throw new BaseException("简历标题不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "简历标题不能为空");
         }
         if (dto.getTemplateId() == null) {
-            throw new BaseException("请选择简历模板", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择简历模板");
         }
         Template template = templateRepository.getById(dto.getTemplateId());
         if (template == null) {
-            throw new BaseException("模板不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
         }
         checkTemplateAccess(userId, template);
 
@@ -64,7 +64,7 @@ public class ResumeServiceImpl implements ResumeService {
                 .templateId(dto.getTemplateId())
                 .targetJob(dto.getTargetJob())
                 .industry(dto.getIndustry())
-                .language("zh-CN")
+                .language(template.getConfigJson() != null && template.getConfigJson().getOptions() != null && "en".equals(template.getConfigJson().getOptions().get("labelLanguage")) ? "en-US" : "zh-CN")
                 .lastCompileTime(now)
                 .createTime(now)
                 .updateTime(now)
@@ -74,9 +74,7 @@ public class ResumeServiceImpl implements ResumeService {
                 .build();
         resumeRepository.save(resume);
 
-        // 自动初始化 5 个空模块，供编辑器直接使用
-        initEmptyModules(resume.getId());
-
+        contentService.initialize(resume.getId(), userId);
         return resume.getId();
     }
 
@@ -117,6 +115,7 @@ public class ResumeServiceImpl implements ResumeService {
 
     @Override
     public ResumeDetailVO getResumeDetail(Long id, Long userId) {
+        contentService.initialize(id, userId);
         Resume resume = getOwnedResume(id, userId);
 
         String templateName = null;
@@ -128,11 +127,12 @@ public class ResumeServiceImpl implements ResumeService {
         }
 
         List<ContentVO> contentList = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, id)
+                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
                 .list()
                 .stream()
                 .map(c -> ContentVO.builder()
+                        .id(c.getId())
                         .moduleType(c.getModuleType().getCode())
                         .moduleData(c.getModuleData())
                         .sortOrder(c.getSortOrder())
@@ -165,14 +165,14 @@ public class ResumeServiceImpl implements ResumeService {
 
         if (dto.getTitle() != null) {
             if (dto.getTitle().isBlank() || dto.getTitle().trim().length() > 100) {
-                throw new BaseException("简历名称须为 1 至 100 个字符", 4001);
+                throw new BaseException(ErrorCode.INVALID_ARGUMENT, "简历名称须为 1 至 100 个字符");
             }
             resume.setTitle(dto.getTitle().trim());
         }
         if (dto.getTemplateId() != null) {
             Template target = templateRepository.getById(dto.getTemplateId());
             if (target == null) {
-                throw new BaseException("模板不存在", 404);
+                throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
             }
             checkTemplateAccess(userId, target);
             resume.setTemplateId(dto.getTemplateId());
@@ -198,7 +198,7 @@ public class ResumeServiceImpl implements ResumeService {
         resumeRepository.removeById(id);
         // 同时软删其内容模块
         resumeContentRepository.lambdaUpdate()
-                .eq(ResumeContent::getResumeId, id)
+                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
                 .set(ResumeContent::getIsDeleted, (byte) 1)
                 .update();
     }
@@ -206,6 +206,7 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     @Transactional
     public Long duplicateResume(Long id, Long userId) {
+        contentService.initialize(id, userId);
         Resume source = getOwnedResume(id, userId);
 
         LocalDateTime now = LocalDateTime.now();
@@ -232,7 +233,7 @@ public class ResumeServiceImpl implements ResumeService {
 
         // 深拷贝全部内容模块
         resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, id)
+                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
                 .list()
                 .forEach(c -> resumeContentRepository.save(ResumeContent.builder()
                         .resumeId(copy.getId())
@@ -254,7 +255,7 @@ public class ResumeServiceImpl implements ResumeService {
             // 置顶是 VIP 专属权益：校验权益 isTopResume
             PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
             if (!Boolean.TRUE.equals(privilege.getIsVip()) || !Boolean.TRUE.equals(privilege.getIsTopResume())) {
-                throw new BaseException("简历置顶为会员专属权益，请先开通对应套餐", 4001);
+                throw new BaseException(ErrorCode.FORBIDDEN, "简历置顶为会员专属权益，请先开通对应套餐");
             }
         }
 
@@ -275,7 +276,7 @@ public class ResumeServiceImpl implements ResumeService {
         }
         PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
         if (!"all".equals(privilege.getTemplateAccess())) {
-            throw new BaseException("该模板为 VIP 专属模板，请升级会员解锁全部模板", 4001);
+            throw new BaseException(ErrorCode.FORBIDDEN, "该模板为 VIP 专属模板，请升级会员解锁全部模板");
         }
     }
 
@@ -285,36 +286,8 @@ public class ResumeServiceImpl implements ResumeService {
     private Resume getOwnedResume(Long id, Long userId) {
         Resume resume = resumeRepository.getById(id);
         if (resume == null || !resume.getUserId().equals(userId)) {
-            throw new BaseException("简历不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
         return resume;
-    }
-
-    /**
-     * 初始化简历内容模块，sortOrder 从 1 递增
-     */
-    private void initEmptyModules(Long resumeId) {
-        int sort = 1;
-        for (ModuleTypeEnum type : ModuleTypeEnum.values()) {
-            Map<String, Object> data = new HashMap<>();
-            if (type == ModuleTypeEnum.BASIC) {
-                data.put("intent", new HashMap<>(Map.of("status", "", "city", "", "position", "", "salary", "")));
-            } else if (type == ModuleTypeEnum.EDU) {
-                data.put("honors", "");
-            }
-            // 列表类模块预置空 items，方便前端直接 push
-            if (type == ModuleTypeEnum.WORK || type == ModuleTypeEnum.EDU
-                    || type == ModuleTypeEnum.PROJECT || type == ModuleTypeEnum.SKILL
-                    || type == ModuleTypeEnum.CUSTOM) {
-                data.put("items", new ArrayList<>());
-            }
-            resumeContentRepository.save(ResumeContent.builder()
-                    .resumeId(resumeId)
-                    .moduleType(type)
-                    .moduleData(data)
-                    .sortOrder(sort++)
-                    .isDeleted((byte) 0)
-                    .build());
-        }
     }
 }

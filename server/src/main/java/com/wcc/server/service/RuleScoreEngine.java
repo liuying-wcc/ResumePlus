@@ -52,7 +52,19 @@ public class RuleScoreEngine {
         List<?> project = asList(modules.get("4"), "items");
         List<?> skill = asList(modules.get("5"), "items");
 
-        String allText = flatten(modules);
+        Map<String, Object> scoringModules = new HashMap<>(modules);
+        Map<String, Object> scoringBasic = new HashMap<>(basic);
+        scoringBasic.remove("presentation");
+        scoringBasic.remove("contentSchemaVersion");
+        scoringModules.put("1", scoringBasic);
+        // 排版数字不参与内容评分，迁移后的奖项也不能重复计入。
+        Map<String, Object> honors = asMap(modules.get("8"));
+        if (honors.containsKey("content")) {
+            Map<String, Object> scoringEducation = new HashMap<>(asMap(modules.get("3")));
+            scoringEducation.remove("honors");
+            scoringModules.put("3", scoringEducation);
+        }
+        String allText = flatten(scoringModules);
 
         List<DimensionScoreConfig.Dimension> dims = new ArrayList<>();
         AdvicesConfig advices = new AdvicesConfig();

@@ -1,6 +1,7 @@
 package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.config.ResumeStyleConfig;
 import com.wcc.pojo.dto.ShareDTO;
 import com.wcc.pojo.dto.ShareQueryDTO;
@@ -31,6 +32,7 @@ import java.util.UUID;
 @Slf4j
 public class ResumeShareServiceImpl implements ResumeShareService {
 
+    private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeShareRepository resumeShareRepository;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
@@ -44,7 +46,7 @@ public class ResumeShareServiceImpl implements ResumeShareService {
         // 校验简历归属
         Resume resume = resumeRepository.getById(resumeId);
         if (resume == null || !resume.getUserId().equals(userId)) {
-            throw new BaseException("简历不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
 
         long expireDays = dto.getExpireDays() == null || dto.getExpireDays() <= 0
@@ -84,26 +86,26 @@ public class ResumeShareServiceImpl implements ResumeShareService {
     @Override
     public ShareDataVO queryShare(ShareQueryDTO dto) {
         if (dto.getCode() == null || dto.getCode().isBlank()) {
-            throw new BaseException("分享码不能为空", 4001);
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "分享码不能为空");
         }
 
         ResumeShare share = resumeShareRepository.lambdaQuery()
                 .eq(ResumeShare::getShareCode, dto.getCode())
                 .one();
         if (share == null) {
-            throw new BaseException("分享链接不存在或已失效", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "分享链接不存在或已失效");
         }
         if (share.getExpireTime() != null && share.getExpireTime().isBefore(LocalDateTime.now())) {
-            throw new BaseException("分享链接已过期", 4011);
+            throw new BaseException(ErrorCode.SHARE_EXPIRED, "分享链接已过期");
         }
 
         // 密码校验
         if (share.getPassword() != null && !share.getPassword().isEmpty()) {
             if (dto.getPassword() == null || dto.getPassword().isBlank()) {
-                throw new BaseException("该简历设置了访问密码", 4010);
+                throw new BaseException(ErrorCode.SHARE_PASSWORD, "该简历设置了访问密码");
             }
             if (!passwordEncoder.matches(dto.getPassword(), share.getPassword())) {
-                throw new BaseException("访问密码错误", 4010);
+                throw new BaseException(ErrorCode.SHARE_PASSWORD, "访问密码错误");
             }
         }
 
@@ -114,17 +116,16 @@ public class ResumeShareServiceImpl implements ResumeShareService {
         // 组装渲染数据
         Resume resume = resumeRepository.getById(share.getResumeId());
         if (resume == null) {
-            throw new BaseException("简历不存在", 404);
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
 
+        contentService.initialize(resume.getId(),resume.getUserId());
+
         List<ResumeContent> contents = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, share.getResumeId())
+                .eq(ResumeContent::getResumeId, share.getResumeId()).eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
                 .list();
-        Map<String, Object> modules = new HashMap<>();
-        for (ResumeContent c : contents) {
-            modules.put(String.valueOf(c.getModuleType().getCode()), c.getModuleData());
-        }
+        Map<String, Object> modules = com.wcc.server.utils.ModuleDocuments.pack(contents, resume.getLanguage());
 
         ResumeStyleConfig templateConfig = null;
         if (resume.getTemplateId() != null) {

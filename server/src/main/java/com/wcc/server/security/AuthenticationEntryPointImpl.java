@@ -2,6 +2,7 @@ package com.wcc.server.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.result.Result;
+import com.wcc.common.result.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -26,11 +27,11 @@ public class AuthenticationEntryPointImpl implements AuthenticationEntryPoint {
     public void commence(HttpServletRequest request,
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setStatus(ErrorCode.UNAUTHENTICATED.getHttpStatus());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-        Result<?> result = Result.fail(401, "未登录或 Token 已过期");
+        Result<?> result = Result.fail(ErrorCode.UNAUTHENTICATED.getCode(), "未登录或 Token 已过期");
         response.getWriter().write(objectMapper.writeValueAsString(result));
     }
 }
