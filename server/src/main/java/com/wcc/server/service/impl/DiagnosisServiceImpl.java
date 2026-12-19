@@ -12,7 +12,6 @@ import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.service.AiPolishService;
 import com.wcc.server.service.DiagnosisService;
-import com.wcc.server.service.PayOrderService;
 import com.wcc.server.service.RuleScoreEngine;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,7 +32,6 @@ public class DiagnosisServiceImpl implements DiagnosisService {
     private final DiagnosisRepository diagnosisRepository;
     private final RuleScoreEngine scoreEngine;
     private final AiPolishService aiPolishService;
-    private final PayOrderService payOrderService;
 
     /** 诊断结果缓存时长 */
     private static final long CACHE_HOURS = 24;
@@ -79,12 +77,6 @@ public class DiagnosisServiceImpl implements DiagnosisService {
     @Transactional
     public PolishVO polish(Long resumeId, Long userId, String text) {
         getOwnedResume(resumeId, userId);
-
-        // 权益校验 + 额度扣减：VIP 用户每次润色消耗 1 点 AI 额度
-        com.wcc.pojo.vo.PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
-        if (Boolean.TRUE.equals(privilege.getIsVip())) {
-            payOrderService.consumeAiCredit(userId);
-        }
 
         // 累加润色次数
         Diagnosis latest = findLatest(resumeId);

@@ -1,10 +1,20 @@
 # ============================================
 # 开发环境配置
+ai:
+  service:
+    base-url: ${AI_SERVICE_BASE_URL:http://127.0.0.1:8000}
+
 # 激活方式：--spring.profiles.active=dev
 # IDEA 或命令行默认激活
 # ============================================
 
 spring:
+  config:
+    # 兼容以工作区、后端仓库或 server 模块为工作目录的本地启动方式。
+    import:
+      - optional:file:./ResumePlus/server/.resumeplus-ai-dev.properties
+      - optional:file:./server/.resumeplus-ai-dev.properties
+      - optional:file:./.resumeplus-ai-dev.properties
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/resume_plus?serverTimezone=GMT%2B8&characterEncoding=utf-8&useSSL=false&zeroDateTimeBehavior=convertToNull&allowPublicKeyRetrieval=true

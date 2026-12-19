@@ -329,7 +329,6 @@ public class AdminServiceImpl implements AdminService {
                 .name(t.getName())
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
-                .isPremium(t.getIsPremium() == 1)
                 .configJson(t.getConfigJson())
                 .build();
     }
@@ -345,7 +344,6 @@ public class AdminServiceImpl implements AdminService {
                 .thumbnail(dto.getThumbnail())
                 .category(dto.getCategory())
                 .configJson(templateConfigService.normalize(dto.getConfigJson()))
-                .isPremium(dto.getIsPremium() != null && dto.getIsPremium() ? (byte) 1 : (byte) 0)
                 .createTime(now)
                 .updateTime(now)
                 .createUser(adminId)
@@ -363,7 +361,6 @@ public class AdminServiceImpl implements AdminService {
         if (dto.getThumbnail() != null) t.setThumbnail(dto.getThumbnail());
         if (dto.getCategory() != null) t.setCategory(dto.getCategory());
         if (dto.getConfigJson() != null) t.setConfigJson(templateConfigService.normalize(dto.getConfigJson()));
-        if (dto.getIsPremium() != null) t.setIsPremium(dto.getIsPremium() ? (byte) 1 : (byte) 0);
         t.setUpdateTime(LocalDateTime.now());
         t.setUpdateUser(adminId);
         templateRepository.updateById(t);
@@ -496,7 +493,6 @@ public class AdminServiceImpl implements AdminService {
                 .name(t.getName())
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
-                .isPremium(t.getIsPremium() == 1)
                 .configJson(t.getConfigJson())
                 .build();
     }

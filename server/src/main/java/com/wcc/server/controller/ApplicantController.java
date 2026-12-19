@@ -118,7 +118,7 @@ public class ApplicantController {
     }
 
     /**
-     * 置顶/取消置顶简历（置顶需 VIP 权益 isTopResume）
+     * 置顶/取消置顶简历
      */
     @PutMapping("/resumes/{id}/top")
     public Result<?> setTopResume(@PathVariable Long id, @RequestBody ResumeTopDTO dto) {

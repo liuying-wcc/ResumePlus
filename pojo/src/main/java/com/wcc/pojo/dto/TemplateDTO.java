@@ -27,6 +27,4 @@ public class TemplateDTO {
     /** 样式配置（CSS 变量） */
     private ResumeStyleConfig configJson;
 
-    /** 是否付费模板 */
-    private Boolean isPremium;
 }

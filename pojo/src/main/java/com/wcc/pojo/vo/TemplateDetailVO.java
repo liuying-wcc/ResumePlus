@@ -23,7 +23,6 @@ public class TemplateDetailVO {
 
     private String category;
 
-    private Boolean isPremium;
 
     /** 模板样式配置（CSS 变量） */
     private ResumeStyleConfig configJson;

@@ -28,7 +28,6 @@ import com.wcc.pojo.vo.ApplicationListVO;
 import com.wcc.pojo.vo.InboxListVO;
 import com.wcc.pojo.vo.InterviewVO;
 import com.wcc.pojo.vo.PageResult;
-import com.wcc.pojo.vo.PrivilegeVO;
 import com.wcc.server.repository.ApplicantRepository;
 import com.wcc.server.repository.ApplicationRepository;
 import com.wcc.server.repository.ApplicationSnapshotRepository;
@@ -41,16 +40,11 @@ import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.ApplicationService;
 import com.wcc.server.service.MsgInboxService;
-import com.wcc.server.service.PayOrderService;
-import com.wcc.server.utils.RedisKeys;
-import com.wcc.server.utils.RedisPolicy;
-import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -75,12 +69,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
     private final MsgInboxService msgInboxService;
-    private final PayOrderService payOrderService;
-    private final RedisUtils redis;
     private final com.wcc.server.service.ResumePrivacyService privacyService;
 
-    /** 免费招聘者每日可查看简历份数上限 */
-    private static final int DEFAULT_FREE_DAILY_VIEW_LIMIT = 20;
 
     // ==================== 投递 ====================
 
@@ -234,12 +224,8 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .map(this::toInterviewVO)
                 .toList();
 
-        // 招聘者查看他人投递 → 每日查看限额 + 无权益时手机号脱敏
         if (recruiterOwner && !applicantOwner) {
-            PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
-            checkDailyViewLimit(userId, privilege);
-            modules = privacyService.recruiterSnapshot(app.getResumeId(), userId,
-                    Boolean.TRUE.equals(privilege.getCanViewPhone()), modules);
+            modules = privacyService.recruiterSnapshot(app.getResumeId(), userId, modules);
         }
         Map<String, Object> basic = com.wcc.server.utils.ModuleDocuments.basic(modules);
 
@@ -513,20 +499,6 @@ public class ApplicationServiceImpl implements ApplicationService {
 
     private String str(Object o) {
         return o == null ? null : String.valueOf(o);
-    }
-
-    /**
-     * 招聘者每日查看简历限额：Redis 日计数（键由 RedisKeys.dailyResumeView 统一生成）
-     * 免费默认 20 份/天，VIP 按套餐 dailyResumeLimit；超限抛 4029
-     */
-    private void checkDailyViewLimit(Long userId, PrivilegeVO privilege) {
-        int limit = (Boolean.TRUE.equals(privilege.getIsVip()) && privilege.getDailyResumeLimit() != null)
-                ? privilege.getDailyResumeLimit() : DEFAULT_FREE_DAILY_VIEW_LIMIT;
-        String key = RedisKeys.dailyResumeView(userId, LocalDate.now());
-        long count = redis.increment(key, RedisPolicy.DAILY_VIEW_TTL);
-        if (count > limit) {
-            throw new BaseException(ErrorCode.LIMIT_EXCEEDED, "今日查看简历已达上限（" + limit + " 份），请升级企业套餐");
-        }
     }
 
 }

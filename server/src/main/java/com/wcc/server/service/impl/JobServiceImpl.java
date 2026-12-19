@@ -15,12 +15,10 @@ import com.wcc.pojo.vo.JobDetailVO;
 import com.wcc.pojo.vo.JobListVO;
 import com.wcc.pojo.vo.JobMarketVO;
 import com.wcc.pojo.vo.PageResult;
-import com.wcc.pojo.vo.PrivilegeVO;
 import com.wcc.server.repository.CompanyRepository;
 import com.wcc.server.repository.JobRepository;
 import com.wcc.server.repository.RecruiterRepository;
 import com.wcc.server.service.JobService;
-import com.wcc.server.service.PayOrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -38,10 +36,7 @@ public class JobServiceImpl implements JobService {
     private final JobRepository jobRepository;
     private final RecruiterRepository recruiterRepository;
     private final CompanyRepository companyRepository;
-    private final PayOrderService payOrderService;
 
-    /** 免费用户可发布职位数上限 */
-    private static final int DEFAULT_FREE_JOB_LIMIT = 5;
 
     @Override
     public PageResult<JobMarketVO> listPublicJobs(int page, int size, String city, String keyword) {
@@ -106,15 +101,6 @@ public class JobServiceImpl implements JobService {
         }
         if (dto.getJobType() == null) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择招聘类型");
-        }
-
-        // 发布数量限制：免费默认 5 个，VIP 按套餐 maxJobCount
-        Long jobCount = jobRepository.lambdaQuery()
-                .eq(Job::getRecruiterId, recruiter.getId())
-                .count();
-        int maxJobs = getMaxJobCount(userId);
-        if (jobCount != null && jobCount >= maxJobs) {
-            throw new BaseException(ErrorCode.JOB_CAPACITY_EXCEEDED, "职位数量已达上限（最多 " + maxJobs + " 个），请升级企业套餐");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -208,15 +194,6 @@ public class JobServiceImpl implements JobService {
     }
 
     // ==================== 内部方法 ====================
-
-    /** 读取可发布职位数上限：VIP 取套餐 maxJobCount，否则免费默认值 */
-    private int getMaxJobCount(Long userId) {
-        PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
-        if (Boolean.TRUE.equals(privilege.getIsVip()) && privilege.getMaxJobCount() != null) {
-            return privilege.getMaxJobCount();
-        }
-        return DEFAULT_FREE_JOB_LIMIT;
-    }
 
     private Recruiter getRecruiter(Long userId) {
         Recruiter recruiter = recruiterRepository.lambdaQuery()

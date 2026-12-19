@@ -1,0 +1,80 @@
+package com.wcc.server.client;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wcc.common.exception.BaseException;
+import com.wcc.common.result.ErrorCode;
+import com.wcc.pojo.dto.AiChatStreamDTO;
+import com.wcc.pojo.vo.*;
+import com.wcc.server.config.properties.AiServiceProperties;
+import java.net.URI;
+import java.net.http.*;
+import java.util.*;
+import java.io.*;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+@Component
+@Slf4j
+@RequiredArgsConstructor
+public class AiPythonClient {
+    private final HttpClient aiHttpClient;
+    private final ObjectMapper json;
+    private final AiServiceProperties config;
+
+    private InputStream request(String path, Object body, boolean stream) {
+        try {
+            var builder = HttpRequest.newBuilder(URI.create(config.getBaseUrl() + path))
+                    .timeout(stream ? config.getStreamTimeout() : config.getReadTimeout())
+                    .header("X-AI-Service-Token", config.getInternalToken());
+            if (body != null) builder.header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));
+            var response = aiHttpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() == 200) {
+                if (body instanceof AiChatStreamDTO chat)
+                    log.info("AI upstream connected requestId={} protocol={}", chat.requestId(), response.version());
+                return response.body();
+            }
+            response.body().close();
+            log.warn("AI internal request rejected path={} status={}", path, response.statusCode());
+            throw new BaseException(response.statusCode() == 404 ? ErrorCode.NOT_FOUND : ErrorCode.SERVICE_UNAVAILABLE);
+        } catch (IOException | InterruptedException ex) {
+            log.warn("AI internal request failed path={} type={}", path, ex.getClass().getSimpleName());
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    public List<AiModelVO> models() {
+        try (var in = request("/internal/ai/models", null, false)) {
+            return Arrays.asList(json.treeToValue(json.readTree(in).required("models"), AiModelVO[].class));
+        } catch (IOException e) {
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    public com.fasterxml.jackson.databind.JsonNode conversations(Object body) {
+        try (var in = request("/internal/ai/conversations", body, false)) {
+            return json.readTree(in);
+        } catch (IOException e) {
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    public InputStream stream(AiChatStreamDTO dto) {
+        return request("/internal/ai/chat/stream", dto, true);
+    }
+
+    public InputStream resume(Long uid, String id, Long resumeId, Long conversationId, int offset, int thinkingOffset) {
+        return request("/internal/ai/chat/" + id + "/stream?userId=" + uid + "&resumeId=" + resumeId
+                + "&conversationId=" + conversationId + "&offset=" + offset + "&thinkingOffset=" + thinkingOffset, null, true);
+    }
+
+    public AiChatStopVO stop(String id, Long uid) {
+        try (var in = request("/internal/ai/chat/" + id + "/stop", Map.of("userId", uid.toString()), false)) {
+            return json.readValue(in, AiChatStopVO.class);
+        } catch (IOException e) {
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+}

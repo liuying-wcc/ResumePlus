@@ -8,6 +8,14 @@
 server:
   port: 8080
 
+ai:
+  service:
+    internal-token: ${AI_INTERNAL_SERVICE_TOKEN:}
+    connect-timeout: 5s
+    read-timeout: 30s
+    stream-timeout: 210s
+    sse-timeout: 240s
+
 # 文件上传根目录（头像等；Linux 部署用 UPLOAD_DIR 环境变量指定绝对路径）
 resumeplus:
   upload-dir: ${UPLOAD_DIR:./uploads}

@@ -43,7 +43,7 @@ public interface ResumeService {
     Long duplicateResume(Long id, Long userId);
 
     /**
-     * 置顶/取消置顶简历（置顶需 VIP 权益 isTopResume，否则抛 4001）
+     * 置顶/取消置顶简历
      */
     void setTopResume(Long id, Long userId, Boolean isTop);
 }

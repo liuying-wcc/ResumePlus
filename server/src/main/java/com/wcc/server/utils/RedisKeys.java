@@ -1,8 +1,5 @@
 package com.wcc.server.utils;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-
 /** 项目 Redis 键的唯一入口；占位符模板同时供限流注解使用。 */
 public final class RedisKeys {
 
@@ -45,9 +42,4 @@ public final class RedisKeys {
         return PREFIX + "msg:unread:" + userId;
     }
 
-    /** String（JSON 整数）：招聘者当日简历查看次数。 */
-    public static String dailyResumeView(Long userId, LocalDate date) {
-        return PREFIX + "application:daily-view:" + userId + ":"
-                + date.format(DateTimeFormatter.BASIC_ISO_DATE);
-    }
 }

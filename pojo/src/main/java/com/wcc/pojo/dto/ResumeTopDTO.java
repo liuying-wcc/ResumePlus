@@ -5,7 +5,7 @@ import lombok.Data;
 import java.io.Serializable;
 
 /**
- * 简历置顶/取消置顶 DTO
+ * 本人简历置顶/取消置顶 DTO
  */
 @Data
 public class ResumeTopDTO implements Serializable {

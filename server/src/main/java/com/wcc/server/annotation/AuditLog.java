@@ -12,6 +12,6 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface AuditLog {
 
-    /** 操作描述（如：用户登录 / 支付订单） */
+    /** 操作描述（如：用户登录 / 编辑简历） */
     String value();
 }

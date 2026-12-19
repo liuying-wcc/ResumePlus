@@ -33,8 +33,6 @@ public class Template implements Serializable {
     @TableField(typeHandler = JacksonTypeHandler.class)
     private ResumeStyleConfig configJson;
 
-    private byte isPremium;
-
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

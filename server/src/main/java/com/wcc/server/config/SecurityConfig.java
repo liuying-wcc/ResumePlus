@@ -1,6 +1,7 @@
 package com.wcc.server.config;
 
 import com.wcc.server.security.*;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final com.wcc.server.config.properties.AiServiceProperties aiProperties;
     private final AuthenticationEntryPointImpl authenticationEntryPoint;
     private final AccessDeniedHandlerImpl accessDeniedHandler;
 
@@ -38,6 +40,10 @@ public class SecurityConfig {
 
             // 3. URL 权限规则
             .authorizeHttpRequests(auth -> auth
+                // 异步派发（SSE 结束/超时/断开）与错误页转发是对已鉴权请求的内部延续，
+                // 不再重新走 JWT 过滤器（OncePerRequestFilter 默认跳过 ASYNC），此处放行避免二次鉴权失败
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                .requestMatchers("/internal/ai/**").hasAuthority("AI_INTERNAL")
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/common/**").permitAll()
                 .requestMatchers("/share/**").permitAll()
@@ -58,7 +64,8 @@ public class SecurityConfig {
             )
 
             // 5. JWT 过滤器（在 UsernamePasswordAuthenticationFilter 之前执行）
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new InternalServiceAuthFilter(aiProperties), JwtAuthenticationFilter.class);
 
         return http.build();
     }

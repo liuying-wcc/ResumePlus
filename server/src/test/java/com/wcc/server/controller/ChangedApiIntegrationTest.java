@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.server.ServerApplication;
 import com.wcc.server.security.JwtUtils;
-import com.wcc.server.utils.RedisKeys;
-import com.wcc.server.utils.RedisUtils;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -28,7 +26,6 @@ class ChangedApiIntegrationTest {
     ServletWebServerApplicationContext app;
     JdbcTemplate db;
     ObjectMapper json;
-    RedisUtils redis;
     final HttpClient http = HttpClient.newHttpClient();
     final long id = -System.currentTimeMillis() * 1000;
     String applicant, recruiter, stranger, endpoint, snapshot;
@@ -40,7 +37,6 @@ class ChangedApiIntegrationTest {
                         "--mybatis-plus.configuration.log-impl=org.apache.ibatis.logging.nologging.NoLoggingImpl");
         db = app.getBean(JdbcTemplate.class);
         json = app.getBean(ObjectMapper.class);
-        redis = app.getBean(RedisUtils.class);
         endpoint = "http://127.0.0.1:" + app.getWebServer().getPort();
         JwtUtils jwt = app.getBean(JwtUtils.class);
         applicant = jwt.generateAccessToken(id, "APPLICANT");
@@ -61,7 +57,6 @@ class ChangedApiIntegrationTest {
                     Map.of("id",3,"moduleType",1,"sortOrder",2,"moduleData",Map.of("phone","123")))));
             db.update("INSERT INTO application_snapshot(id,application_id,resume_data_json,is_deleted) VALUES(?,?,?,0)",id,id,snapshot);
             db.update("INSERT INTO interview(id,application_id,interview_time,status,is_deleted) VALUES(?,?,NOW(),0,0)",id,id);
-            db.update("INSERT INTO recruiter_vip_privilege(id,user_id,package_type,max_job_count,daily_resume_limit,can_view_phone,expire_time,is_deleted) VALUES(?,?,1,10,100,0,DATE_ADD(NOW(),INTERVAL 1 DAY),0)",id,id-1);
         } catch (Exception e) { cleanup(); throw e; }
     }
 
@@ -100,9 +95,9 @@ class ChangedApiIntegrationTest {
         expect("GET",details(),applicant,null,403,403);
         expect("GET",details(),stranger,null,404,404);
         expect("GET","/applicant/applications/"+id,recruiter,null,403,403);
-        JsonNode hidden = expect("GET",details(),recruiter,null,200,200);
-        assertHidden(hidden);
-        assertEquals(1,hidden.path("interviews").size());
+        JsonNode visible = expect("GET",details(),recruiter,null,200,200);
+        assertEquals("13812345678",visible.path("candidatePhone").asText());
+        assertEquals(1,visible.path("interviews").size());
         JsonNode owner = expect("GET","/applicant/applications/"+id,applicant,null,200,200);
         assertEquals("13812345678",owner.path("candidatePhone").asText());
         assertEquals(json.readTree(snapshot),json.readTree(db.queryForObject("SELECT resume_data_json FROM application_snapshot WHERE id=?",String.class,id)));
@@ -111,7 +106,7 @@ class ChangedApiIntegrationTest {
         db.update("UPDATE application SET is_deleted=0 WHERE id=?",id);
     }
 
-    @Test @Order(2) void privacySettingsValidatePersistAndCombineWithEntitlementsAndCertification() throws Exception {
+    @Test @Order(2) void privacySettingsValidatePersistAndCombineWithCertification() throws Exception {
         JsonNode defaults = expect("GET",privacy(),applicant,null,200,200);
         assertEquals(2,defaults.path("phoneVisible").asInt());
         expect("GET",privacy(),recruiter,null,403,403);
@@ -129,7 +124,6 @@ class ChangedApiIntegrationTest {
         assertEquals(0,settings.path("phoneVisible").asInt());
         assertEquals(1,settings.path("addressVisible").asInt());
         assertNotNull(db.queryForObject("SELECT privacy_setting_id FROM resume WHERE id=?",Long.class,id));
-        db.update("UPDATE recruiter_vip_privilege SET can_view_phone=1 WHERE id=?",id);
         JsonNode hidden = expect("GET",details(),recruiter,null,200,200);
         assertHidden(hidden);
         assertFalse(hidden.toString().contains("上海市测试路99号"));
@@ -140,23 +134,20 @@ class ChangedApiIntegrationTest {
         assertHidden(expect("GET",details(),recruiter,null,200,200));
         setPrivacy(2,2);
         assertEquals("13812345678",expect("GET",details(),recruiter,null,200,200).path("candidatePhone").asText());
-        db.update("UPDATE recruiter_vip_privilege SET can_view_phone=0 WHERE id=?",id);
+        setPrivacy(0,2);
         assertHidden(expect("GET",details(),recruiter,null,200,200));
         // 隐私变化只影响外发数据，不影响求职者自己的原始快照。
         assertEquals("13812345678",expect("GET","/applicant/applications/"+id,applicant,null,200,200).path("candidatePhone").asText());
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM resume_privacy WHERE resume_id=?",Integer.class,id));
     }
 
-    @Test @Order(3) void legacySnapshotsAndViewQuotaUseTheSameProtection() throws Exception {
+    @Test @Order(3) void legacySnapshotsRespectPrivacy() throws Exception {
         String legacy = "{\"1\":{\"name\":\"候选人\",\"phone\":\"12\"},\"6\":{\"content\":\"联系12\"}}";
         db.update("UPDATE application_snapshot SET resume_data_json=? WHERE id=?",legacy,id);
         JsonNode result = expect("GET",details(),recruiter,null,200,200);
         assertFalse(result.toString().contains("联系12"));
         assertNotEquals("12",result.path("candidatePhone").asText());
         db.update("UPDATE application_snapshot SET resume_data_json=? WHERE id=?",snapshot,id);
-        db.update("UPDATE recruiter_vip_privilege SET daily_resume_limit=0 WHERE id=?",id);
-        expect("GET",details(),recruiter,null,429,4029);
-        db.update("UPDATE recruiter_vip_privilege SET daily_resume_limit=100 WHERE id=?",id);
     }
 
     @Test @Order(4) void businessConflictsAndSharePasswordErrorsHaveCorrectHttpStatus() throws Exception {
@@ -173,22 +164,18 @@ class ChangedApiIntegrationTest {
         expect("POST","/share/query",null,"{\"code\":\""+code+"\"}",404,4011);
     }
 
-    @Test @Order(5) void packageCapacityAndPurchasedCreditsAreNotRateLimits() throws Exception {
+    @Test @Order(5) void applicantCanPolishOwnResume() throws Exception {
         db.update("UPDATE company SET auth_status=2 WHERE id=?",id);
-        db.update("UPDATE recruiter_vip_privilege SET max_job_count=0 WHERE id=?",id);
-        expect("POST","/recruiter/jobs",recruiter,"{\"title\":\"容量测试\",\"jobType\":1}",409,4094);
-        db.update("INSERT INTO vip_privilege(id,user_id,level,ai_credits,expire_time,is_deleted) VALUES(?,?,1,0,DATE_ADD(NOW(),INTERVAL 1 DAY),0)",id,id);
-        expect("POST","/applicant/diagnosis/"+id+"/polish",applicant,"{\"text\":\"接口测试文本\"}",403,4031);
+        expect("POST","/applicant/diagnosis/"+id+"/polish",applicant,"{\"text\":\"接口测试文本\"}",200,200);
     }
 
     @AfterAll void cleanup() {
         if (db != null) {
             for (String table : List.of("resume_share","resume_content","diagnosis","resume_privacy")) db.update("DELETE FROM "+table+" WHERE resume_id=?",id);
-            for (String table : List.of("interview","application_snapshot","application","job","resume","recruiter_vip_privilege","vip_privilege","applicant","company")) db.update("DELETE FROM "+table+" WHERE id=?",id);
+            for (String table : List.of("interview","application_snapshot","application","job","resume","applicant","company")) db.update("DELETE FROM "+table+" WHERE id=?",id);
             db.update("DELETE FROM recruiter WHERE id IN (?,?)",id,id-1);
             db.update("DELETE FROM sys_user WHERE id IN (?,?,?)",id,id-1,id-2);
         }
-        if (redis != null) redis.delete(RedisKeys.dailyResumeView(id-1,LocalDate.now()));
         if (app != null) app.close();
         System.out.println("Changed API integration HTTP requests: " + requests + "; isolated fixtures cleaned.");
     }

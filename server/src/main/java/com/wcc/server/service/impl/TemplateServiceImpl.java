@@ -32,7 +32,7 @@ public class TemplateServiceImpl implements TemplateService {
     @Override
     public TemplateDetailVO getTemplateDetail(Long id) {
         Template t = templateRepository.getById(id);
-        if (t == null) {
+        if (t == null || t.getIsDeleted() != 0) {
             throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
         }
         return TemplateDetailVO.builder()
@@ -40,7 +40,6 @@ public class TemplateServiceImpl implements TemplateService {
                 .name(t.getName())
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
-                .isPremium(t.getIsPremium() == 1)
                 .configJson(t.getConfigJson())
                 .build();
     }
@@ -51,7 +50,6 @@ public class TemplateServiceImpl implements TemplateService {
                 .name(t.getName())
                 .thumbnail(t.getThumbnail())
                 .category(t.getCategory())
-                .isPremium(t.getIsPremium() == 1)
                 .configJson(t.getConfigJson())
                 .build();
     }

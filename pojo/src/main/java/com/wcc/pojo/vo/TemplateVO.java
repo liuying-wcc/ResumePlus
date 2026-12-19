@@ -26,8 +26,6 @@ public class TemplateVO {
     /** 分类（简约/商务/校园...） */
     private String category;
 
-    /** 是否付费模板 */
-    private Boolean isPremium;
 
     /** 用于模板选择、预览和适用方向展示，内容不含用户数据。 */
     private ResumeStyleConfig configJson;

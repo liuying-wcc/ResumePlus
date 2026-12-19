@@ -19,6 +19,7 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class ResumePrivacyServiceImpl implements ResumePrivacyService {
+    private final com.wcc.server.service.ResumeReadService readGuard;
     private final ResumeRepository resumes;
     private final ResumePrivacyRepository privacy;
     private final RecruiterRepository recruiters;
@@ -48,6 +49,7 @@ public class ResumePrivacyServiceImpl implements ResumePrivacyService {
     @Override
     @Transactional
     public void update(Long resumeId, Long userId, ResumePrivacyDTO dto) {
+        readGuard.writable(resumeId,userId);
         // 锁定归属简历，串行化首次写入，避免没有唯一索引时重复创建设置。
         Resume resume = resumes.lambdaQuery().eq(Resume::getId, resumeId).eq(Resume::getUserId, userId)
                 .eq(Resume::getIsDeleted, 0).last("FOR UPDATE").one();
@@ -69,11 +71,11 @@ public class ResumePrivacyServiceImpl implements ResumePrivacyService {
     }
 
     @Override
-    public Map<String, Object> recruiterSnapshot(Long resumeId, Long recruiterUserId, boolean canViewPhone, Map<String, Object> modules) {
+    public Map<String, Object> recruiterSnapshot(Long resumeId, Long recruiterUserId, Map<String, Object> modules) {
         ResumePrivacy settings = find(resumeId);
         PhoneVisibleEnum visibility = settings == null ? PhoneVisibleEnum.EVERYONE : settings.getPhoneVisible();
-        boolean phoneAllowed = canViewPhone && visibility == PhoneVisibleEnum.EVERYONE;
-        if (canViewPhone && visibility == PhoneVisibleEnum.CERTIFIED_ENTERPRISE) {
+        boolean phoneAllowed = visibility == PhoneVisibleEnum.EVERYONE;
+        if (visibility == PhoneVisibleEnum.CERTIFIED_ENTERPRISE) {
             Recruiter recruiter = recruiters.lambdaQuery().eq(Recruiter::getUserId, recruiterUserId)
                     .eq(Recruiter::getIsDeleted, 0).one();
             Company company = recruiter == null || recruiter.getCompanyId() == null ? null : companies.getById(recruiter.getCompanyId());

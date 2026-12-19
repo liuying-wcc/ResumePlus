@@ -16,6 +16,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ResumeContentServiceImpl implements ResumeContentService {
+    private final com.wcc.server.service.ResumeReadService readGuard;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
@@ -45,6 +46,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
     private ContentVO vo(ResumeContent c) { return ContentVO.builder().id(c.getId()).moduleType(c.getModuleType().getCode()).moduleData(c.getModuleData()).sortOrder(c.getSortOrder()).build(); }
     @Override @Transactional
     public ContentVO createModule(Long id, Long user, Map<String,Object> data) {
+        readGuard.writable(id,user);
         Resume r=owned(id,user); List<ResumeContent> all=rows(id);
         int order=all.stream().map(ResumeContent::getSortOrder).filter(Objects::nonNull).max(Integer::compareTo).orElse(0)+10;
         ResumeContent c=ResumeContent.builder().resumeId(id).moduleType(ModuleTypeEnum.CUSTOM).moduleData(custom(data)).sortOrder(order).isDeleted((byte)0).build();
@@ -52,6 +54,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
     }
     @Override @Transactional
     public void updateModule(Long id, Long user, Long contentId, Map<String,Object> data) {
+        readGuard.writable(id,user);
         Resume r=owned(id,user); ResumeContent c=record(id,contentId);
         if(data==null) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块内容不能为空");
         c.setModuleData(c.getModuleType()==ModuleTypeEnum.CUSTOM ? custom(data) : new HashMap<>(data));
@@ -59,12 +62,14 @@ public class ResumeContentServiceImpl implements ResumeContentService {
     }
     @Override @Transactional
     public void deleteModule(Long id, Long user, Long contentId) {
+        readGuard.writable(id,user);
         Resume r=owned(id,user); ResumeContent c=record(id,contentId);
         if(c.getModuleType()!=ModuleTypeEnum.CUSTOM) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "仅支持删除自定义模块");
         c.setIsDeleted((byte)1); resumeContentRepository.updateById(c); touch(r);
     }
     @Override @Transactional
     public void reorder(Long id, Long user, List<Long> ids) {
+        readGuard.writable(id,user);
         Resume r=owned(id,user); List<ResumeContent> all=rows(id).stream().filter(c->c.getModuleType()!=ModuleTypeEnum.BASIC).toList();
         Set<Long> expected=new HashSet<>(); all.forEach(c->expected.add(c.getId()));
         if(ids==null || ids.size()!=expected.size() || new HashSet<>(ids).size()!=ids.size() || !expected.equals(new HashSet<>(ids)))
@@ -77,7 +82,9 @@ public class ResumeContentServiceImpl implements ResumeContentService {
     @Override @Transactional
     @SuppressWarnings("unchecked")
     public void initialize(Long id, Long user) {
-        Resume r=owned(id,user); List<ResumeContent> all=new ArrayList<>(rows(id));
+        Resume r=owned(id,user);
+        if (readGuard.busy(id,user)) return;
+        List<ResumeContent> all=new ArrayList<>(rows(id));
         ResumeContent basic=all.stream().filter(c->c.getModuleType()==ModuleTypeEnum.BASIC).findFirst().orElse(null);
         Map<String,Object> presentation=basic!=null && basic.getModuleData()!=null && basic.getModuleData().get("presentation") instanceof Map<?,?> m ? new HashMap<>((Map<String,Object>)m) : new HashMap<>();
         Template template=r.getTemplateId()==null?null:templateRepository.getById(r.getTemplateId());

@@ -16,9 +16,7 @@ import com.wcc.pojo.vo.ResumeListVO;
 import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.repository.TemplateRepository;
-import com.wcc.server.service.PayOrderService;
 import com.wcc.server.service.ResumeService;
-import com.wcc.pojo.vo.PrivilegeVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,12 +31,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ResumeServiceImpl implements ResumeService {
+    private final com.wcc.server.service.ResumeReadService readGuard;
+    private final com.wcc.server.service.ResumeVersions versions;
 
     private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
-    private final PayOrderService payOrderService;
 
     private static final String COPY_SUFFIX = "（副本）";
 
@@ -52,10 +51,9 @@ public class ResumeServiceImpl implements ResumeService {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择简历模板");
         }
         Template template = templateRepository.getById(dto.getTemplateId());
-        if (template == null) {
+        if (template == null || template.getIsDeleted() != 0) {
             throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
         }
-        checkTemplateAccess(userId, template);
 
         LocalDateTime now = LocalDateTime.now();
         Resume resume = Resume.builder()
@@ -160,7 +158,9 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
+    @Transactional
     public void updateResume(Long id, Long userId, ResumeUpdateDTO dto) {
+        readGuard.writable(id,userId);
         Resume resume = getOwnedResume(id, userId);
 
         if (dto.getTitle() != null) {
@@ -171,10 +171,9 @@ public class ResumeServiceImpl implements ResumeService {
         }
         if (dto.getTemplateId() != null) {
             Template target = templateRepository.getById(dto.getTemplateId());
-            if (target == null) {
+            if (target == null || target.getIsDeleted() != 0) {
                 throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
             }
-            checkTemplateAccess(userId, target);
             resume.setTemplateId(dto.getTemplateId());
         }
         if (dto.getTargetJob() != null) {
@@ -192,9 +191,12 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
+    @Transactional
     public void deleteResume(Long id, Long userId) {
+        readGuard.writable(id,userId);
         getOwnedResume(id, userId);
         // 逻辑删除简历（MyBatis-Plus 自动转 UPDATE is_deleted=1）
+        versions.clear(id,userId);
         resumeRepository.removeById(id);
         // 同时软删其内容模块
         resumeContentRepository.lambdaUpdate()
@@ -247,17 +249,11 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
+    @Transactional
     public void setTopResume(Long id, Long userId, Boolean isTop) {
+        readGuard.writable(id,userId);
         Resume resume = getOwnedResume(id, userId);
         boolean top = Boolean.TRUE.equals(isTop);
-
-        if (top) {
-            // 置顶是 VIP 专属权益：校验权益 isTopResume
-            PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
-            if (!Boolean.TRUE.equals(privilege.getIsVip()) || !Boolean.TRUE.equals(privilege.getIsTopResume())) {
-                throw new BaseException(ErrorCode.FORBIDDEN, "简历置顶为会员专属权益，请先开通对应套餐");
-            }
-        }
 
         resume.setIsTop(top ? (byte) 1 : (byte) 0);
         resume.setUpdateTime(LocalDateTime.now());
@@ -266,19 +262,6 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     // ==================== 内部方法 ====================
-
-    /**
-     * 校验模板访问权限：premium 模板需 VIP 权益 templateAccess=all
-     */
-    private void checkTemplateAccess(Long userId, Template template) {
-        if (template.getIsPremium() != 1) {
-            return; // 免费模板人人可用
-        }
-        PrivilegeVO privilege = payOrderService.getMyPrivilege(userId);
-        if (!"all".equals(privilege.getTemplateAccess())) {
-            throw new BaseException(ErrorCode.FORBIDDEN, "该模板为 VIP 专属模板，请升级会员解锁全部模板");
-        }
-    }
 
     /**
      * 校验简历归属，返回归属当前用户的简历；否则抛 404

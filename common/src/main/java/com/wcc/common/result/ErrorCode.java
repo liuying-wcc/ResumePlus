@@ -18,11 +18,8 @@ public enum ErrorCode {
     SHARE_EXPIRED(4011, 404, "分享链接已过期"),
     CONFLICT(4090, 409, "数据状态已变化，请刷新后重试"),
     ALREADY_APPLIED(4091, 409, "您已投递过该职位"),
-    ALREADY_PAID(4092, 409, "订单已支付，请勿重复支付"),
     DUPLICATE_NAME(4093, 409, "名称已存在"),
-    AI_CREDITS_EXHAUSTED(4031, 403, "AI 额度已用完，请升级会员"),
-    JOB_CAPACITY_EXCEEDED(4094, 409, "职位数量已达套餐容量上限"),
-    LIMIT_EXCEEDED(4029, 429, "请求频率或每日次数已达上限"),
+    LIMIT_EXCEEDED(4029, 429, "请求频率已达上限"),
     SERVICE_UNAVAILABLE(503, 503, "服务暂不可用，请稍后重试"),
     SYSTEM_ERROR(500, 500, "系统繁忙，请稍后重试");
 
