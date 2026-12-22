@@ -129,8 +129,7 @@ public class ApplicantController {
 
     @PostMapping("/resumes/{id}/content")
     public Result<com.wcc.pojo.vo.ContentVO> createContent(@PathVariable Long id, @RequestBody ContentUpdateDTO dto) {
-        if (dto.getModuleType()!=null && dto.getModuleType()!=6) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "仅支持新增自定义模块");
-        return Result.ok(resumeContentService.createModule(id, UserContext.getUserId(), dto.getModuleData()));
+        return Result.ok(resumeContentService.createModule(id, UserContext.getUserId(), dto.getModuleType(), dto.getModuleData()));
     }
     @PutMapping("/resumes/{id}/content/order")
     public Result<?> orderContent(@PathVariable Long id, @RequestBody java.util.List<Long> ids) {

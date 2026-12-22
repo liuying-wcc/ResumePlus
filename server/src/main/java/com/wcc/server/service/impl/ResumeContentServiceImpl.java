@@ -38,18 +38,24 @@ public class ResumeContentServiceImpl implements ResumeContentService {
         r.setUpdateTime(LocalDateTime.now()); r.setLastCompileTime(r.getUpdateTime()); r.setUpdateUser(r.getUserId()); resumeRepository.updateById(r);
     }
     private Map<String,Object> custom(Map<String,Object> data) {
-        if (data == null || !(data.get("title") instanceof String title) || title.trim().isEmpty() || title.trim().codePointCount(0,title.trim().length())>30)
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块名称须为1至30个字符");
+        if (data == null || !(data.get("title") instanceof String title) || title.trim().isEmpty())
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块名称不能为空");
         if (!(data.getOrDefault("content", "") instanceof String)) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块内容格式错误");
         return new HashMap<>(Map.of("title",title.trim(),"content",data.getOrDefault("content","")));
     }
     private ContentVO vo(ResumeContent c) { return ContentVO.builder().id(c.getId()).moduleType(c.getModuleType().getCode()).moduleData(c.getModuleData()).sortOrder(c.getSortOrder()).build(); }
     @Override @Transactional
-    public ContentVO createModule(Long id, Long user, Map<String,Object> data) {
+    public ContentVO createModule(Long id, Long user, Integer code, Map<String,Object> data) {
         readGuard.writable(id,user);
         Resume r=owned(id,user); List<ResumeContent> all=rows(id);
         int order=all.stream().map(ResumeContent::getSortOrder).filter(Objects::nonNull).max(Integer::compareTo).orElse(0)+10;
-        ResumeContent c=ResumeContent.builder().resumeId(id).moduleType(ModuleTypeEnum.CUSTOM).moduleData(custom(data)).sortOrder(order).isDeleted((byte)0).build();
+        var kind=Arrays.stream(ModuleTypeEnum.values()).filter(type->type.getCode().equals(code==null?6:code))
+                .findFirst().orElseThrow(()->new BaseException(ErrorCode.INVALID_ARGUMENT));
+        if(kind==ModuleTypeEnum.BASIC || (kind!=ModuleTypeEnum.CUSTOM && all.stream().anyMatch(x->x.getModuleType()==kind)))
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT,"模块已存在");
+        Map<String,Object> initial=kind==ModuleTypeEnum.CUSTOM ? custom(data)
+                : kind==ModuleTypeEnum.HONORS ? Map.of("content","") : Map.of("items",List.of());
+        ResumeContent c=ResumeContent.builder().resumeId(id).moduleType(kind).moduleData(initial).sortOrder(order).isDeleted((byte)0).build();
         resumeContentRepository.save(c); touch(r); return vo(c);
     }
     @Override @Transactional
@@ -64,7 +70,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
     public void deleteModule(Long id, Long user, Long contentId) {
         readGuard.writable(id,user);
         Resume r=owned(id,user); ResumeContent c=record(id,contentId);
-        if(c.getModuleType()!=ModuleTypeEnum.CUSTOM) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "仅支持删除自定义模块");
+        if(c.getModuleType()==ModuleTypeEnum.BASIC) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "基本信息承载简历配置，请使用隐藏功能");
         c.setIsDeleted((byte)1); resumeContentRepository.updateById(c); touch(r);
     }
     @Override @Transactional
@@ -97,7 +103,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
         boolean legacyFormat=basic==null || basic.getModuleData()==null || !(basic.getModuleData().get("contentSchemaVersion") instanceof Number version) || version.intValue()!=2;
         boolean changed=legacy!=null || legacyFormat;
         for(ModuleTypeEnum type:ModuleTypeEnum.values()) {
-            if(type==ModuleTypeEnum.CUSTOM || all.stream().anyMatch(c->c.getModuleType()==type)) continue;
+            if(!legacyFormat || type==ModuleTypeEnum.CUSTOM || all.stream().anyMatch(c->c.getModuleType()==type)) continue;
             Map<String,Object> data=new HashMap<>();
             if(type==ModuleTypeEnum.BASIC) data.put("intent",Map.of("status","","city","","position","","salary",""));
             else if(type==ModuleTypeEnum.HONORS) {

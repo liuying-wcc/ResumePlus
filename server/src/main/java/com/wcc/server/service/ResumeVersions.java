@@ -125,14 +125,11 @@ public class ResumeVersions {
         return load(id,uid,version,conversationId);
     }
 
-    // Only the active, authenticated tool path can use a previous candidate as input.
-    List<ResumeContent> input(long id,long uid,Long version,String expected,String requestId) {
+    ObjectNode input(long id,long uid,Long version,String expected,String requestId) {
         var r=owned(id,uid);
-        var rows=new ArrayList<>(rows(id));
-        var current=snapshot(r,rows);
+        var current=snapshot(r,rows(id));
         require(hash(r,current).equals(expected));
-        if(version!=null) overlay(rows,forRun(id,uid,version,requestId).document());
-        return rows;
+        return version==null ? current : forRun(id,uid,version,requestId).document();
     }
 
     private void overlay(List<ResumeContent> rows,ObjectNode doc) {
@@ -150,27 +147,32 @@ public class ResumeVersions {
         }
     }
 
-    Map<String,Object> merge(ResumeReadService.Query q,ResumePatch patch,String instruction) {
+    Map<String,Object> merge(ResumeReadService.Query q,ResumePatch patch) {
         var r=owned(q.resumeId(),q.userId());
         var rows=new ArrayList<>(rows(q.resumeId()));
         var official=snapshot(r,rows);
         require(hash(r,official).equals(q.baseHash()));
         if(q.versionId()!=null) {
             var candidate=forRun(q.resumeId(),q.userId(),q.versionId(),q.requestId()).document();
-            overlay(rows,candidate);
-            patch.apply(candidate,instruction);
-            return Map.of("document",candidate);
+            return patched(candidate,patch,false);
         }
         // Keep the verified input immutable. Publication happens only in the successful run transaction.
         boolean first=Boolean.FALSE.equals(db.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM resume_version WHERE resume_id=?)",Boolean.class,q.resumeId()));
-        var candidate=first ? official.deepCopy() : official;
-        patch.apply(candidate,instruction);
-        return first ? Map.of("original",official,"document",candidate) : Map.of("document",candidate);
+        return patched(official,patch,first);
     }
 
-    // Only explicit restoration can change module membership. AI patches still use strict overlay.
-    private void restoreRows(long id,List<ResumeContent> active,ObjectNode current,ObjectNode saved) {
+    private Map<String,Object> patched(ObjectNode official,ResumePatch patch,boolean first) {
+        var candidate=official.deepCopy();
+        patch.apply(candidate);
+        if(candidate.equals(official)) return Map.of("unchanged",true);
+        var sections=ResumeReadService.visibleSections(candidate);
+        return first ? Map.of("original",official,"document",candidate,"sections",sections)
+                     : Map.of("document",candidate,"sections",sections);
+    }
+
+    // Negative IDs exist only in the candidate. Resolve them transactionally on adoption.
+    private boolean restoreRows(long id,List<ResumeContent> active,ObjectNode current,ObjectNode saved) {
         var existing=new HashMap<String,JsonNode>();
         for(var item:current.path("content")) existing.put(item.path("id").asText(),item);
         var wanted=new LinkedHashSet<Long>();
@@ -180,14 +182,24 @@ public class ResumeVersions {
         for(var row:active) {
             if(wanted.remove(row.getId())) restored.add(row);
             else {
-                require(row.getModuleType()==ModuleTypeEnum.CUSTOM);
+                require(row.getModuleType()!=ModuleTypeEnum.BASIC);
                 removed.add(row);
             }
         }
-        for(long missing:wanted) {
-            var row=modules.getById(missing);
-            require(row!=null && Objects.equals(row.getResumeId(),id)
-                    && row.getModuleType()==ModuleTypeEnum.CUSTOM && row.getIsDeleted()==1);
+        var created=new HashSet<Long>();
+        var kinds=EnumSet.noneOf(ModuleTypeEnum.class);
+        for(var item:saved.path("content")) {
+            long key=item.path("id").asLong();
+            require(key!=0);
+            var kind=Arrays.stream(ModuleTypeEnum.values())
+                    .filter(t->t.getCode()==item.path("moduleType").asInt()).findFirst().orElse(null);
+            require(kind!=null && (kind==ModuleTypeEnum.CUSTOM || kinds.add(kind)));
+            if(!wanted.contains(key)) continue;
+            var row=key<0 ? null : modules.getById(key);
+            if(key<0) {
+                row=ResumeContent.builder().id(key).resumeId(id).moduleType(kind).build();
+                created.add(key);
+            } else require(row!=null && Objects.equals(row.getResumeId(),id) && row.getIsDeleted()==1);
             restored.add(row);
         }
         overlay(restored,saved);
@@ -199,9 +211,14 @@ public class ResumeVersions {
             var row=restored.get(i);
             if(!saved.path("content").get(i).equals(existing.get(row.getId().toString()))) {
                 row.setIsDeleted((byte)0);
-                require(modules.updateById(row));
+                if(created.contains(row.getId())) {
+                    row.setId(null);
+                    require(modules.save(row) && row.getId()!=null && row.getId()>0);
+                    ((ObjectNode)saved.path("content").get(i)).put("id",row.getId().toString());
+                } else require(modules.updateById(row));
             }
         }
+        return !created.isEmpty();
     }
 
     void apply(long id,long uid,long version,String expected,Long conversationId) {
@@ -219,7 +236,11 @@ public class ResumeVersions {
                     """,version,id,uid)==1);
         }
         if (same) return;
-        restoreRows(id,rows,current,saved);
+        if(restoreRows(id,rows,current,saved)) {
+            require("PENDING".equals(selected.status()));
+            require(db.update("UPDATE resume_version SET document_json=? WHERE id=? AND resume_id=? AND user_id=?",
+                    saved.toString(),version,id,uid)==1);
+        }
         boolean clearTemplate=!saved.hasNonNull("templateId") && r.getTemplateId()!=null;
         boolean clearStyle=!saved.hasNonNull("style") && r.getCustomStyleJson()!=null;
         if(clearTemplate || clearStyle) {

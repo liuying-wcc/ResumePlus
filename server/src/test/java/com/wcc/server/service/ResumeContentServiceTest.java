@@ -35,79 +35,153 @@ class ResumeContentServiceTest {
         @Override public boolean busy(Long id,Long uid) {return false;}
     },repository(ResumeRepository.class,false),repository(ResumeContentRepository.class,true),null);}
     ResumeContent row(long id,ModuleTypeEnum type,int order,Map<String,Object> data){var c=ResumeContent.builder().id(id).resumeId(10L).moduleType(type).sortOrder(order).moduleData(new HashMap<>(data)).build();records.add(c);return c;}
-    @Test void localPatchUsesVisibleOriginalAndPreservesOtherRows() throws Exception {
-        var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree("""
-                {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[
-                {"description":"第一段"},{"description":"<p>维护接口</p>","name":"项目"}]}}]}
-                """);
-        var target=new ResumePatch.Target("81",2,"description","UPDATE");
-        var change=new ResumePatch.Change(target,json.valueToTree("维护接口"),json.valueToTree("负责接口维护"));
-        new ResumePatch(List.of(target),List.of(change)).apply(doc,"只润色第二段项目经历");
-        assertEquals("第一段",doc.at("/content/0/moduleData/items/0/description").asText());
-        assertEquals("<p>负责接口维护</p>",doc.at("/content/0/moduleData/items/1/description").asText());
-        assertEquals("项目",doc.at("/content/0/moduleData/items/1/name").asText());
-        assertThrows(BaseException.class,()->new ResumePatch(List.of(target),List.of(change)).apply(doc,"第二段"));
-        var falseFact=new ResumePatch.Change(target,json.valueToTree("负责接口维护"),json.valueToTree("性能提升50%"));
-        assertThrows(BaseException.class,()->new ResumePatch(List.of(target),List.of(falseFact)).apply(doc,"润色"));
-        assertThrows(BaseException.class,()->new ResumePatch(List.of(target),List.of(falseFact)).apply(doc,"第一段提升50%"));
-        var forbidden=new ResumePatch.Target("81",2,"presentation","UPDATE");
-        assertThrows(BaseException.class,()->new ResumePatch(List.of(forbidden),List.of(change)).apply(doc,"润色"));
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+    private ResumePatch.Section section(String id,String type,String fields,ResumePatch.Entry... entries) throws Exception {
+        return new ResumePatch.Section(id,type,(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(fields),
+            Set.of("WORK","EDU","SKILL","PROJECT").contains(type)?List.of(entries):null);
+    }
+    private ResumePatch.Entry item(Integer source,String fields) throws Exception {
+        return new ResumePatch.Entry(source,(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(fields));
     }
 
-    @Test void numberedRichTextSurvivesSuccessiveEditsWithoutBlankLines() throws Exception {
-        var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree("""
-                {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[{"description":""}]}}]}
-                """);
-        var item=(com.fasterxml.jackson.databind.node.ObjectNode)doc.at("/content/0/moduleData/items/0");
-        item.put("description","<ol><li><b>开发</b>接口</li><li>维护服务</li></ol>");
-        var target=new ResumePatch.Target("81",1,"description","UPDATE");
-        var old=List.of("开发","接口","维护服务");
-        assertEquals(old,((Map<?,?>)ResumeReadService.clean(json.convertValue(item,Map.class))).get("description"));
-        var change=new ResumePatch.Change(target,json.valueToTree(old),
-                json.valueToTree(List.of("开发","业务接口","2. 维护\n\n后端服务")));
-        new ResumePatch(List.of(target),List.of(change)).apply(doc,"润色第一段项目经历");
-        assertEquals("<ol><li><b>开发</b>业务接口</li><li>维护 后端服务</li></ol>",item.get("description").asText());
-        var rich=new ResumeRichText(item.get("description").asText());
-        assertEquals("<ol><li><b>开发</b>接口</li><li>维护服务</li></ol>",rich.merge(json.valueToTree(old),""));
-        assertThrows(BaseException.class,()->rich.merge(json.valueToTree("丢失列表结构"),""));
-        assertThrows(BaseException.class,()->rich.merge(json.valueToTree(List.of("开发"," ","维护服务")),""));
+    @Test void visibleSectionsOmitNullFieldsButKeepExplicitEmptyValues() throws Exception {
+        var doc=mapper.readTree("""
+            {"content":[
+              {"id":"81","moduleType":1,"moduleData":{"intent":null}},
+              {"id":"82","moduleType":4,"moduleData":{"items":null}},
+              {"id":"83","moduleType":4,"moduleData":{"items":[
+                {"name":"","skills":null,"highlights":null,"current":false},
+                {"highlights":[]}]}}
+            ]}
+            """);
+        var rows=mapper.valueToTree(ResumeReadService.visibleSections(doc));
+        assertEquals(mapper.createObjectNode(),rows.at("/0/data"));
+        assertEquals(mapper.createObjectNode(),rows.at("/1/data"));
+        assertEquals(mapper.readTree("""
+            [{"name":"","current":false},{"highlights":[]}]
+            """),rows.at("/2/data/items"));
     }
 
-    @Test void handwrittenNumbersAndLineBreaksAreStable() {
-        var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var rich=new ResumeRichText("<p>1、编写接口</p><p><br></p><div>&nbsp;</div><p>（二）测试</p>");
-        assertEquals("<p>1、开发接口</p><p>（二）补充测试</p>",
-                rich.merge(json.valueToTree(List.of("开发接口","3. 补充测试")),""));
-        var mixed=new ResumeRichText("<div>1.1 开发</div>\n<br>\n<div>1.2 维护</div>");
-        assertEquals("<div>1.1 开发接口</div><div>1.2 维护系统</div>",
-                mixed.merge(json.valueToTree(List.of("开发接口","维护系统")),""));
-        var lines=new ResumeRichText("①开发<br><br>②维护<br>");
-        assertEquals("①开发接口<br>②日常维护",lines.merge(json.valueToTree("开发接口\n\n日常维护"),""));
-        assertEquals("1. 开发接口<br>2. 维护系统",new ResumeRichText("1. 开发\n\n2. 维护")
-                .merge(json.valueToTree(List.of("开发接口","维护系统")),""));
+    @Test void candidateSectionsMaskPrivateFieldsAndPreserveFalse() throws Exception {
+        var doc=mapper.readTree("""
+            {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[
+               {"name":"demo","current":false,"role":"a@example.net","private":"secret"}]}},
+               {"id":"82","moduleType":1,"moduleData":{"headerHidden":true}}]}
+            """);
+        var rows=ResumeReadService.visibleSections(doc);
+        assertEquals(1,rows.size());
+        var item=mapper.valueToTree(rows.get(0)).at("/data/items/0");
+        assertTrue(item.path("current").isBoolean());
+        assertFalse(item.path("current").asBoolean());
+        assertEquals("[已隐藏]",item.path("role").asText());
+        assertFalse(item.has("private"));
     }
 
-    @Test void entryInsertAndDeleteRequireExplicitScopeAndOriginal() throws Exception {
-        var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree("""
-                {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[]}}]}
-                """);
-        var entry=json.readTree("{\"name\":\"简历平台\"}");
-        var add=new ResumePatch.Target("81",1,"items","ADD");
-        var insertion=new ResumePatch(List.of(add),List.of(new ResumePatch.Change(add,null,entry)));
-        assertThrows(BaseException.class,()->insertion.apply(doc,"介绍简历平台"));
-        insertion.apply(doc,"新增项目经历简历平台");
-        var remove=new ResumePatch.Target("81",1,"items","DELETE");
-        var deletion=new ResumePatch(List.of(remove),List.of(new ResumePatch.Change(remove,entry,null)));
-        assertThrows(BaseException.class,()->deletion.apply(doc,"润色第一段项目经历"));
-        assertEquals(1,doc.at("/content/0/moduleData/items").size());
-        deletion.apply(doc,"删除第一段项目经历");
-        assertTrue(doc.at("/content/0/moduleData/items").isEmpty());
+    @Test void pythonWireFormatSupportsSubsequentCandidateEdits() throws Exception {
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+            {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[{"name":"项目"},{"name":"B"}]}},
+             {"id":"82","moduleType":8,"moduleData":{"content":"旧"}}]}
+            """);
+        var wire="""
+            {
+              "sections": [
+                {
+                  "id": "81",
+                  "type": "PROJECT",
+                  "fields": {},
+                  "entries": [
+                    {
+                      "source": 2,
+                      "fields": {
+                        "description": "<p><strong>负责</strong></p>\\n<ol>\\n<li>A</li>\\n<li>B</li>\\n<li>C</li>\\n</ol>",
+                        "highlights": [
+                          "List<T>"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": null,
+                  "type": "CUSTOM",
+                  "fields": {
+                    "title": "优势",
+                    "content": "<p>测试</p>"
+                  }
+                }
+              ],
+              "deleted": [
+                "82"
+              ]
+            }
+            """;
+        mapper.readValue(wire,ResumePatch.class).apply(doc);
+        var project=doc.at("/content/0/moduleData/items/0");
+        assertEquals("B",project.path("name").asText());
+        assertTrue(project.path("description").asText().contains("<ol>"));
+        assertEquals("List<T>",project.at("/highlights/0").asText());
+        String id=doc.at("/content/1/id").asText();
+        new ResumePatch(List.of(section(id,"CUSTOM","{\"content\":\"<p>继续修改</p>\"}"),
+                section("81","PROJECT","{}",item(1,"{}"))),List.of()).apply(doc);
+        assertEquals("<p>继续修改</p>",doc.at("/content/0/moduleData/content").asText());
+        assertEquals("81",doc.at("/content/1/id").asText());
     }
 
-    @Test void firstPatchKeepsOriginalAndRestoresItAfterCustomModuleChanges() {
+    @Test void mixedOperationsPreserveUnsubmittedFieldsAndReserveId() throws Exception {
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+            {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[{"name":"A"},{"name":"B"},{"name":"C","url":"private"}]}},
+             {"id":"82","moduleType":8,"moduleData":{}}]}
+            """);
+        var project=section("81","PROJECT","{}",item(3,"{\"highlights\":[\"1. 结果\"]}"),item(1,"{}"),item(null,"{\"name\":\"D\"}"));
+        new ResumePatch(List.of(section(null,"CUSTOM","{\"title\":\"优点\"}"),project),List.of("82")).apply(doc);
+        assertTrue(doc.at("/content/0/id").asLong()<0);
+        assertEquals(2,doc.path("content").size());
+        var items=doc.at("/content/1/moduleData/items");
+        assertEquals("private",items.at("/0/url").asText());
+        assertEquals("1. 结果",items.at("/0/highlights/0").asText());
+        assertEquals("A",items.at("/1/name").asText());
+        assertEquals("D",items.at("/2/name").asText());
+    }
+
+    @Test void rejectsUnknownFieldsForeignIdsAndUnsafeHtml() throws Exception {
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+              {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[{}]}}]}
+              """);
+        for(String body:List.of("{\"presentation\":\"x\"}","{\"description\":\"<img src=x>\"}","{\"highlights\":1}"))
+            assertThrows(ResumePatch.Correction.class,()->new ResumePatch(List.of(section("81","PROJECT","{}",item(1,body))),List.of()).apply(doc.deepCopy()));
+        assertThrows(BaseException.class,()->new ResumePatch(List.of(section("82","WORK","{}")),List.of("81")).apply(doc));
+    }
+
+    @Test void privacyPreservesMaskedContentAndRejectsRemoval() {
+        String old="<p onclick='x'>联系 me@example.com</p>";
+        assertEquals("<p>联系 [已隐藏]</p>",ResumePrivacy.mask(old,true,new ArrayList<>()));
+        assertEquals("<p>联系邮箱 me@example.com</p>",ResumePrivacy.restore(old,"<p>联系邮箱 [已隐藏]</p>",true));
+        assertThrows(ResumePatch.Correction.class,()->ResumePrivacy.restore(old,"联系",true));
+    }
+
+    @Test void nativeDeletionPersistsAfterRefreshAndCanBeRecreated(){
+        var service=service();
+        service.initialize(10L,20L);
+        var work=records.stream().filter(r->r.getModuleType()==ModuleTypeEnum.WORK).findFirst().orElseThrow();
+        service.deleteModule(10L,20L,work.getId());
+        service.initialize(10L,20L);
+        assertEquals(5,records.stream().filter(x->x.getIsDeleted()==0).count());
+        service.createModule(10L,20L,2,Map.of());
+        assertThrows(BaseException.class,()->service.createModule(10L,20L,2,Map.of()));
+    }
+
+    @Test void hiddenHeaderPreservesPresentation() throws Exception {
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+            {"content":[{"id":"11","moduleType":1,"moduleData":{"presentation":{"fontSize":14}}}]}
+            """);
+        new ResumePatch(List.of(),List.of("11")).apply(doc);
+        assertTrue(doc.at("/content/0/moduleData/headerHidden").asBoolean());
+        new ResumePatch(List.of(section(null,"BASIC","{}")),List.of()).apply(doc);
+        assertEquals(14,doc.at("/content/0/moduleData/presentation/fontSize").asInt());
+        assertFalse(doc.at("/content/0/moduleData/headerHidden").asBoolean());
+    }
+
+    @Test void firstPatchKeepsOriginalAndRestoresItAfterCustomModuleChanges() throws Exception {
         var project=row(81,ModuleTypeEnum.PROJECT,10,Map.of("items",List.of(Map.of("description","<ol><li>原文</li></ol>"))));
         var custom=row(82,ModuleTypeEnum.CUSTOM,20,Map.of("title","补充","content","原始内容"));
         resume.setLanguage("zh-CN");
@@ -134,16 +208,16 @@ class ResumeContentServiceTest {
             }
         };
         var versions=new ResumeVersions(db,resumes,repository(ResumeContentRepository.class,true));
-        var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var target=new ResumePatch.Target("81",1,"description","UPDATE");
-        var patch=new ResumePatch(List.of(target),List.of(new ResumePatch.Change(target,
-                json.valueToTree("原文"),json.valueToTree("改写后的文字"))));
-        var query=new ResumeReadService.Query(20L,10L,"run",null,null,null,null,null,versions.baseline(10,20,null));
-        var merged=versions.merge(query,patch,"润色第一段项目经历");
+        var other=section("82","CUSTOM","{}");
+        var patch=new ResumePatch(List.of(section("81","PROJECT","{}",item(1,"{\"description\":\"改写后的文字\"}")),other),List.of());
+        var query=new ResumeReadService.Query(20L,10L,"run",null,versions.baseline(10,20,null));
+        var same=new ResumePatch(List.of(section("81","PROJECT","{}",item(1,"{}")),other),List.of());
+        assertEquals(Map.of("unchanged",true),versions.merge(query,same));
+        var merged=versions.merge(query,patch);
         db.original=merged.get("original").toString();
         assertTrue(db.original.contains("<ol><li>原文</li></ol>"));
         assertTrue(merged.get("document").toString().contains("改写后的文字"));
-        assertFalse(versions.merge(query,patch,"润色第一段项目经历").containsKey("original"));
+        assertFalse(versions.merge(query,patch).containsKey("original"));
         project.getModuleData().put("items",List.of(Map.of("description","改写后的文字")));
         custom.setIsDeleted((byte)1);
         var added=row(83,ModuleTypeEnum.CUSTOM,20,Map.of("title","后来新增","content","新内容"));
@@ -165,8 +239,20 @@ class ResumeContentServiceTest {
                     default -> throw new UnsupportedOperationException(m.getName());
                 });
         var db=new org.springframework.jdbc.core.JdbcTemplate() {
+            String document="""
+                {"schemaVersion":2,"content":[{"id":"81","sortOrder":10,"moduleType":4,
+                "moduleData":{"items":[{"description":"候选"}]}},
+                {"id":"-33","sortOrder":20,"moduleType":6,"moduleData":{"title":"个人优势","content":"<p>测试</p>"}}],
+                "templateId":null,"style":null,"language":"zh-CN"}
+                """;
             int adoptions;
             @Override public int update(String sql,Object... args) {
+                if(sql.contains("SET document_json=")) {
+                    assertEquals(1,adoptions);
+                    document=args[0].toString();
+                    assertFalse(document.contains("-33"));
+                    return 1;
+                }
                 assertTrue(sql.contains("adopted_at=COALESCE"));
                 assertArrayEquals(new Object[]{5L,10L,20L},args);
                 adoptions++;
@@ -177,10 +263,7 @@ class ResumeContentServiceTest {
                 if(!Arrays.equals(args,new Object[]{5L,10L,20L,adoptions==0 ? 9L : null})) return List.of();
                 var rs=(java.sql.ResultSet)Proxy.newProxyInstance(java.sql.ResultSet.class.getClassLoader(),
                         new Class<?>[]{java.sql.ResultSet.class},(p,m,a)->switch(m.getName()){
-                            case "getString" -> a[0].equals(1) ? """
-                                {"schemaVersion":2,"content":[{"id":"81","sortOrder":10,"moduleType":4,
-                                "moduleData":{"items":[{"description":"候选"}]}}],"templateId":null,"style":null,"language":"zh-CN"}
-                                """ : a[0].equals(4) ? (adoptions==0 ? "PENDING" : "ADOPTED") : "initial";
+                            case "getString" -> a[0].equals(1) ? document : a[0].equals(4) ? (adoptions==0 ? "PENDING" : "ADOPTED") : "initial";
                             case "getInt" -> 1;
                             default -> throw new UnsupportedOperationException(m.getName());
                         });
@@ -208,6 +291,9 @@ class ResumeContentServiceTest {
         guard.apply(10,20,5,hash,null);
         assertEquals(applied,resume.getUpdateTime());
         assertEquals(1,db.adoptions);
+        assertEquals(2,records.size());
+        assertEquals("个人优势",records.get(1).getModuleData().get("title"));
+        assertTrue(db.document.contains(records.get(1).getId().toString()));
         row.getModuleData().put("items",List.of(Map.of("description","手动编辑")));
         assertThrows(BaseException.class,()->guard.apply(10,20,5,hash,null));
         assertTrue(row.getModuleData().toString().contains("手动编辑"));
@@ -240,14 +326,14 @@ class ResumeContentServiceTest {
         var service=service();
         assertThrows(BaseException.class,()->service.updateModule(10L,20L,3L,Map.of("title","A")));
         assertThrows(BaseException.class,()->service.updateModule(10L,20L,4L,Map.of("title","A")));
-        assertThrows(BaseException.class,()->service.deleteModule(10L,20L,2L));assertEquals(0,nativeRow.getIsDeleted());
-        assertThrows(BaseException.class,()->service.createModule(10L,20L,Map.of("title"," ")));
+        service.deleteModule(10L,20L,2L);assertEquals(1,nativeRow.getIsDeleted());
+        assertThrows(BaseException.class,()->service.createModule(10L,20L,6,Map.of("title"," ")));
     }
     @Test void newResumeInitializesSingletonBuiltinsAndCreatesIndependentCustomRows(){
         var service=service();service.initialize(10L,20L);
         assertEquals(6,records.size());assertEquals(6,records.stream().map(ResumeContent::getModuleType).distinct().count());
-        var a=service.createModule(10L,20L,Map.of("title"," 同名 ","content","第一条"));
-        var b=service.createModule(10L,20L,Map.of("title","同名","content","第二条"));
+        var a=service.createModule(10L,20L,6,Map.of("title"," 同名 ","content","第一条"));
+        var b=service.createModule(10L,20L,6,Map.of("title","同名","content","第二条"));
         assertNotEquals(a.getId(),b.getId());assertEquals("同名",a.getModuleData().get("title"));
         assertFalse(a.getModuleData().containsKey("items"));assertTrue(a.getSortOrder()<b.getSortOrder());
         service.initialize(10L,20L);assertEquals(8,records.size());

@@ -38,7 +38,12 @@ public class AiResumeToolController {
 
     @PostMapping("/internal/ai/tools/submit-resume-patch")
     public Result<?> submit(@RequestBody Submission body) {
-        return Result.ok(service.submit(body.query(),body.patch()));
+        try {
+            return Result.ok(service.submit(body.query(),body.patch()));
+        } catch (ResumePatch.Correction rejected) {
+            // Read-only merge rejected before any version was created.
+            return Result.fail(422,rejected.reason);
+        }
     }
 
     @GetMapping("/applicant/ai/resume-lock")
@@ -48,11 +53,7 @@ public class AiResumeToolController {
 
     @PostMapping("/internal/ai/tools/read-resume")
     public Result<?> read(@RequestBody ResumeReadService.Query query) {
-        return Result.ok(service.read(query,false));
+        return Result.ok(service.read(query));
     }
 
-    @PostMapping("/internal/ai/tools/read-resume-section")
-    public Result<?> section(@RequestBody ResumeReadService.Query query) {
-        return Result.ok(service.read(query,true));
-    }
 }

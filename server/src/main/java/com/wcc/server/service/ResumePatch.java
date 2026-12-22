@@ -1,151 +1,143 @@
 package com.wcc.server.service;
 
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
+import com.wcc.pojo.enums.ModuleTypeEnum;
 import java.util.*;
-import java.util.regex.Pattern;
 import static com.wcc.server.service.ResumeVersions.require;
 
-/** Item numbers match the read tools (one-based). No arbitrary JSON paths. */
-public record ResumePatch(List<Target> scope,List<Change> changes) {
-    public record Target(String contentId,int itemIndex,String field,String op) {}
-    public record Change(Target target,JsonNode oldValue,JsonNode newValue) {}
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Pattern FACT=Pattern.compile("[0-9]+(?:[.,][0-9]+)*[%％万亿倍]?|[a-zA-Z][a-zA-Z0-9+#.]*");
-    private static final Pattern MODULE=Pattern.compile("项目经历|工作经历|实习经历|教育经历|教育背景|专业技能|荣誉奖项|求职意向");
-    private static final Map<String,Integer> TYPES=Map.of("项目经历",4,"工作经历",2,"实习经历",2,
-            "教育经历",3,"教育背景",3,"专业技能",5,"荣誉奖项",8,"求职意向",1);
-    private static final Pattern ORDINAL=Pattern.compile("第([一二三四五六七八九十]|[0-9]{1,4})(?:段|条|个|项)");
-    private static final Map<Integer,Set<String>> ENTRY_FIELDS=Map.of(
-            2,Set.of("company","position","startDate","endDate","description"),
-            3,Set.of("school","major","degree","studyType","startDate","endDate"),
-            4,Set.of("name","role","description","highlights"),
-            5,Set.of("content"));
+/** Python specifies order and sparse changes. Every source belongs to the verified snapshot. */
+public record ResumePatch(List<Section> sections,List<String> deleted) {
+    public record Section(String id,String type,ObjectNode fields,List<Entry> entries) {}
+    public record Entry(Integer source,ObjectNode fields) {}
+    public static final class Correction extends com.wcc.common.exception.BaseException {
+        public final String reason;
+        Correction(String reason) {
+            super(com.wcc.common.result.ErrorCode.INVALID_ARGUMENT,reason);
+            this.reason=reason;
+        }
+    }
+    private static final Map<ModuleTypeEnum,Set<String>> FIELDS=Map.of(
+            ModuleTypeEnum.BASIC,Set.of("position","city","salary","status"),
+            ModuleTypeEnum.WORK,Set.of("company","position","startDate","endDate","description"),
+            ModuleTypeEnum.EDU,Set.of("school","major","degree","studyType","startDate","endDate"),
+            ModuleTypeEnum.PROJECT,Set.of("name","role","description","highlights"),
+            ModuleTypeEnum.SKILL,Set.of("content"),
+            ModuleTypeEnum.CUSTOM,Set.of("title","content"),
+            ModuleTypeEnum.HONORS,Set.of("content"));
+    private static final Set<ModuleTypeEnum> LISTS=EnumSet.of(ModuleTypeEnum.WORK,ModuleTypeEnum.EDU,
+            ModuleTypeEnum.PROJECT,ModuleTypeEnum.SKILL);
 
-    private static String text(JsonNode value,String evidence,boolean literal) {
-        require(value!=null && value.isTextual());
-        return validateText(value.textValue().strip(),evidence,literal);
+    static void check(boolean ok) {
+        if(!ok) throw new Correction("INVALID_ENTRY");
     }
 
-    static String validateText(String s,String evidence,boolean literal) {
-        require(!s.isEmpty() && s.length()<=10000 && !s.contains("<") && !s.contains(">")
-                && !s.matches("(?is).*(待补充|待填写|已隐藏|xx+%|占位符|\\{\\{).*"));
-        if(literal) require(evidence.contains(s));
-        Set<String> sources=new HashSet<>();
-        FACT.matcher(evidence).results().forEach(m->sources.add(m.group()));
-        var facts=FACT.matcher(s);
-        while(facts.find()) require(sources.contains(facts.group()));
-        return s;
-    }
-
-    private static void original(JsonNode stored,JsonNode old) {
-        require(stored!=null && old!=null && ResumeReadService.clean(
-                JSON.convertValue(stored,Object.class)
-        ).equals(JSON.convertValue(old,Object.class)));
-        require(!old.toString().contains("[已隐藏]"));
-    }
-
-    public void apply(ObjectNode doc,String instruction) {
-        require(scope!=null && changes!=null && !scope.isEmpty() && scope.size()<=30 && changes.size()==scope.size());
-        require(!instruction.matches("(?s).*(不要修改|不要改写|只给建议|仅提供建议|只做分析).*"));
-        Set<Integer> types=new HashSet<>();
-        MODULE.matcher(instruction).results().forEach(m->types.add(TYPES.get(m.group())));
-        var remaining=new HashSet<>(scope);
-        var paths=new HashSet<String>();
-        var structural=new HashSet<String>();
-        var touched=new HashSet<String>();
-        require(remaining.size()==scope.size());
-        for(Change change:changes) {
-            require(change!=null && change.target()!=null && remaining.remove(change.target()));
-            Target t=change.target();
-            require(t.field()!=null && t.op()!=null && t.itemIndex()>=0);
-            require(paths.add(t.contentId()+"/"+t.itemIndex()+"/"+t.field()));
-            JsonNode row=null;
-            for(var candidate:doc.path("content"))
-                if(candidate.path("id").asText().equals(t.contentId())) row=candidate;
-            require(row!=null && row.path("moduleData").isObject());
-            int kind=row.path("moduleType").asInt();
-            require(types.isEmpty() || types.contains(kind));
-            ObjectNode data=(ObjectNode)row.get("moduleData");
-            boolean list=ENTRY_FIELDS.containsKey(kind);
-            var ordinal=ORDINAL.matcher(instruction);
-            if(list && ordinal.find()) {
-                String number=ordinal.group(1);
-                int n="一二三四五六七八九十".indexOf(number)+1;
-                if(n==0) n=Integer.parseInt(number);
-                if(!ordinal.find()) require(t.itemIndex()==n);
-            }
-            boolean first=touched.add(t.contentId());
-            require(!structural.contains(t.contentId()));
-            if(!"UPDATE".equals(t.op())) {
-                require(first && list && "items".equals(t.field()) && t.itemIndex()>0);
-                structural.add(t.contentId());
-                if(!data.has("items")) data.putArray("items");
-                require(data.path("items").isArray());
-                var items=(ArrayNode)data.get("items");
-                int index=t.itemIndex()-1;
-                if("DELETE".equals(t.op())) {
-                    require(instruction.matches("(?is).*(删除|删掉|去掉|移除|remove|delete).*") && index<items.size());
-                    original(items.get(index),change.oldValue());
-                    items.remove(index);
-                } else {
-                    require("ADD".equals(t.op()) && instruction.matches("(?is).*(增加|新增|添加|加上|补充|add|append).*")
-                            && index<=items.size() && change.newValue() instanceof ObjectNode
-                            && change.newValue().size()>0 && (change.oldValue()==null || change.oldValue().isNull()));
-                    var fields=change.newValue().fields();
-                    while(fields.hasNext()) {
-                        var field=fields.next();
-                        require(ENTRY_FIELDS.get(kind).contains(field.getKey()));
-                        if ("highlights".equals(field.getKey())) {
-                            require(field.getValue().isArray());
-                            for(var line:field.getValue()) text(line,instruction,true);
-                        } else text(field.getValue(),instruction,true);
+    private static void write(ModuleTypeEnum kind,ObjectNode target,ObjectNode fields) {
+        check(fields!=null);
+        fields.fields().forEachRemaining(field->{
+            var key=field.getKey();
+            var value=field.getValue();
+            check(FIELDS.get(kind).contains(key));
+            if("highlights".equals(key)) {
+                check(value.isArray());
+                var lines=JsonNodeFactory.instance.arrayNode();
+                var old=target.path(key);
+                for(int i=0;i<Math.max(old.size(),value.size());i++) {
+                    if(i>=value.size()) {
+                        ResumePrivacy.restore(old.path(i).asText(""),"",false);
+                        continue;
                     }
-                    items.insert(index,change.newValue());
+                    check(value.get(i).isTextual());
+                    lines.add(ResumePrivacy.restore(old.path(i).asText(""),value.get(i).asText(),false));
                 }
-                continue;
-            }
-            if(list) {
-                require(t.itemIndex()>0 && data.path("items").path(t.itemIndex()-1).isObject()
-                        && ENTRY_FIELDS.get(kind).contains(t.field()));
-                data=(ObjectNode)data.get("items").get(t.itemIndex()-1);
+                target.set(key,lines);
             } else {
-                require(t.itemIndex()==0);
-                if(kind==1) {
-                    require("position".equals(t.field()) && data.path("intent").isObject());
-                    data=(ObjectNode)data.get("intent");
-                } else require((kind==6 || kind==8) && "content".equals(t.field()));
+                check(value.isTextual());
+                target.put(key,ResumePrivacy.restore(target.path(key).asText(""),value.asText(),
+                        "description".equals(key) || "content".equals(key)));
             }
-            var stored=data.get(t.field());
-            if ("highlights".equals(t.field())) {
-                original(stored,change.oldValue());
-                var next=change.newValue();
-                require(stored.isArray() && next!=null && next.isArray() && next.size()==stored.size()
-                        && !stored.equals(next));
-                var lines=JSON.createArrayNode();
-                for(int i=0;i<next.size();i++) {
-                    require(next.get(i).isTextual());
-                    String old=stored.get(i).asText();
-                    String line=ResumeRichText.normalize(old,next.get(i).asText());
-                    lines.add(validateText(line,old+" "+instruction,false));
-                }
-                require(!stored.equals(lines));
-                data.set(t.field(),lines);
-                continue;
+        });
+    }
+
+    private static void update(ModuleTypeEnum kind,ObjectNode data,Section section) {
+        if(LISTS.contains(kind)) {
+            check(section.entries()!=null && section.fields()!=null && section.fields().isEmpty());
+            var old=data.path("items");
+            var items=JsonNodeFactory.instance.arrayNode();
+            var used=new HashSet<Integer>();
+            for(var entry:section.entries()) {
+                check(entry!=null && entry.fields()!=null);
+                var item=JsonNodeFactory.instance.objectNode();
+                if(entry.source()!=null) {
+                    int i=entry.source()-1;
+                    check(used.add(i) && old.path(i).isObject());
+                    item=(ObjectNode)old.get(i);
+                } else check(!entry.fields().isEmpty());
+                write(kind,item,entry.fields());
+                items.add(item);
             }
-            require(stored!=null && stored.isTextual());
-            if (Set.of("description","content").contains(t.field())) {
-                var rich=new ResumeRichText(stored.asText());
-                require(change.oldValue()!=null && !change.oldValue().toString().contains("[已隐藏]")
-                        && JSON.valueToTree(rich.material()).equals(change.oldValue()));
-                data.put(t.field(),rich.merge(change.newValue(),ORDINAL.matcher(instruction).replaceAll("")));
+            if(!items.isEmpty() || old.isArray()) data.set("items",items);
+            return;
+        }
+        check(section.entries()==null && section.fields()!=null);
+        if(kind==ModuleTypeEnum.BASIC) {
+            if(data.path("headerHidden").asBoolean()) data.remove("headerHidden");
+            if(section.fields().isEmpty()) return;
+            if(!data.hasNonNull("intent")) data.putObject("intent");
+            check(data.get("intent").isObject());
+            data=(ObjectNode)data.get("intent");
+        }
+        write(kind,data,section.fields());
+        if(kind==ModuleTypeEnum.CUSTOM && (section.id()==null || section.fields().has("title"))
+                && data.path("title").asText("").isBlank()) throw new Correction("INVALID_SECTION");
+    }
+
+    public void apply(ObjectNode doc) {
+        check(sections!=null && deleted!=null);
+        var original=doc.path("content");
+        var byId=new HashMap<String,ObjectNode>();
+        ObjectNode basic=null;
+        for(var row:original) {
+            if(row.path("moduleType").asInt()==1) basic=(ObjectNode)row;
+            if(row==basic && row.path("moduleData").path("headerHidden").asBoolean()) continue;
+            require(byId.put(row.path("id").asText(),(ObjectNode)row)==null);
+        }
+        for(var id:deleted) require(byId.remove(id)!=null);
+        var kinds=EnumSet.noneOf(ModuleTypeEnum.class);
+        var result=JsonNodeFactory.instance.arrayNode();
+        for(var section:sections) {
+            check(section!=null && section.type()!=null);
+            ModuleTypeEnum kind;
+            try {kind=ModuleTypeEnum.valueOf(section.type());}
+            catch(IllegalArgumentException ex) {throw new Correction("INVALID_SECTION");}
+            if(kind!=ModuleTypeEnum.CUSTOM && !kinds.add(kind)) throw new Correction("INVALID_SECTION");
+            ObjectNode row;
+            if(section.id()!=null) {
+                row=byId.remove(section.id());
+                require(row!=null && row.path("moduleType").asInt()==kind.getCode());
+            } else if(kind==ModuleTypeEnum.BASIC && basic!=null) {
+                row=basic;
             } else {
-                original(stored,change.oldValue());
-                String next=text(change.newValue(),instruction,true);
-                require(!next.equals(change.oldValue().asText()));
-                data.put(t.field(),next);
+                row=JsonNodeFactory.instance.objectNode().put("id",Long.toString(-IdWorker.getId())).put("moduleType",kind.getCode());
+                var data=row.putObject("moduleData");
+                if(LISTS.contains(kind)) data.putArray("items");
+                if(kind==ModuleTypeEnum.BASIC) data.put("contentSchemaVersion",2);
             }
+            update(kind,(ObjectNode)row.get("moduleData"),section);
+            if(kind==ModuleTypeEnum.BASIC) result.insert(0,row);
+            else result.add(row);
+        }
+        require(byId.isEmpty());
+        if(basic!=null && !kinds.contains(ModuleTypeEnum.BASIC)) {
+            // Presentation and private identity stay attached to the resume.
+            ((ObjectNode)basic.get("moduleData")).put("headerHidden",true);
+            result.insert(0,basic);
+        }
+        if(!result.equals(original)) {
+            int order=0;
+            for(var row:result) ((ObjectNode)row).put("sortOrder",row.path("moduleType").asInt()==1?0:(order+=10));
+            doc.set("content",result);
         }
     }
 }

@@ -28,4 +28,14 @@ class ModuleDocumentsTest {
         assertEquals("新姓名",ModuleDocuments.basic(ModuleDocuments.pack(List.of(basic))).get("name"));
         assertEquals(1,old.size());
     }
+    @Test void hiddenHeaderIsPrivateButRecoverable() {
+        var row=ResumeContent.builder().id(1L).moduleType(ModuleTypeEnum.BASIC).sortOrder(0)
+                .moduleData(Map.of("name","测试","email","a@example.com","phone","123","photoUrl","private",
+                        "intent",Map.of("city","上海"),"presentation",Map.of("fontSize",14),"headerHidden",true)).build();
+        var shared=ModuleDocuments.basic(ModuleDocuments.pack(List.of(row),"zh-CN"));
+        assertEquals(Map.of("headerHidden",true,"presentation",Map.of("fontSize",14),"language","zh-CN"),shared);
+        var original=ModuleDocuments.basic(ModuleDocuments.pack(List.of(row)));
+        assertEquals("a@example.com",original.get("email"));
+        assertEquals(row.getModuleData(),original);
+    }
 }
