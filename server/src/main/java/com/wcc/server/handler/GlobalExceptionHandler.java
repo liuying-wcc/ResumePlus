@@ -3,6 +3,7 @@ package com.wcc.server.handler;
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
 import com.wcc.common.result.Result;
+import com.wcc.server.client.AiServiceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -55,6 +56,11 @@ public class GlobalExceptionHandler {
     }
 
     // 3. 可预期业务异常（5xx 保留安全提示与堆栈）
+    @ExceptionHandler(AiServiceException.class)
+    public ResponseEntity<Result<?>> handleAiException(AiServiceException e) {
+        return failure(e.getErrorCode(), e.getMessage(), Map.of("aiCode", e.getAiCode()));
+    }
+
     @ExceptionHandler(BaseException.class)
     public ResponseEntity<Result<?>> handleBusinessException(BaseException e) {
         ErrorCode error = e.getErrorCode();

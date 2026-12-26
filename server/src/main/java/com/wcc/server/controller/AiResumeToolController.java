@@ -3,8 +3,10 @@ package com.wcc.server.controller;
 import com.wcc.common.context.UserContext;
 import com.wcc.common.result.Result;
 import com.wcc.server.service.ResumeReadService;
-import com.wcc.server.service.ResumeVersions;
+import com.wcc.pojo.dto.AiReference;
+import java.util.List;
 import com.wcc.server.service.ResumePatch;
+import com.wcc.server.service.ResumeSuggestions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,26 +14,34 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class AiResumeToolController {
     private final ResumeReadService service;
-    private final ResumeVersions versions;
-    private static final String HISTORY="/applicant/ai/resumes/{id}/versions";
+    private final ResumeSuggestions suggestions;
+    private static final String PATH="/applicant/ai/resumes/{id}/suggestions";
 
-    @GetMapping(HISTORY)
-    public Result<?> history(@PathVariable Long id, @RequestParam(required=false) Long conversationId) {
-        return Result.ok(versions.history(id,UserContext.getUserId(),conversationId));
+    @GetMapping(PATH)
+    public Result<?> list(@PathVariable Long id,@RequestParam Long conversationId) {
+        return Result.ok(suggestions.list(UserContext.getUserId(),id,conversationId));
     }
 
-    @GetMapping(HISTORY+"/{version}")
-    public Result<?> detail(@PathVariable Long id,@PathVariable Long version,
-                            @RequestParam(required=false) Long conversationId) {
-        return Result.ok(versions.detail(id,UserContext.getUserId(),version,conversationId));
-    }
+    public record Apply(Long conversationId) {}
 
-    public record Apply(String baseHash,Long conversationId) {}
-
-    @PostMapping(HISTORY+"/{version}/apply")
-    public Result<?> apply(@PathVariable Long id,@PathVariable Long version,@RequestBody Apply body) {
-        service.apply(id,UserContext.getUserId(),version,body.baseHash(),body.conversationId());
+    @PostMapping(PATH+"/{suggestion}/apply")
+    public Result<?> apply(@PathVariable Long id,@PathVariable Long suggestion,@RequestBody Apply body) {
+        suggestions.resolve(UserContext.getUserId(),id,body.conversationId(),suggestion,true);
         return Result.ok(true);
+    }
+
+    @DeleteMapping(PATH+"/{suggestion}")
+    public Result<?> ignore(@PathVariable Long id,@PathVariable Long suggestion,@RequestParam Long conversationId) {
+        suggestions.resolve(UserContext.getUserId(),id,conversationId,suggestion,false);
+        return Result.ok(true);
+    }
+
+    public record Binding(Long userId,Long resumeId,String requestId,Long conversationId,List<AiReference> references) {}
+
+    @PostMapping("/internal/ai/tools/bind-conversation")
+    public Result<?> bind(@RequestBody Binding body) {
+        var q=new ResumeReadService.Query(body.userId(),body.resumeId(),body.requestId());
+        return Result.ok(suggestions.bind(q,body.conversationId(),body.references()));
     }
 
     public record Submission(ResumeReadService.Query query,ResumePatch patch) {}
@@ -39,9 +49,9 @@ public class AiResumeToolController {
     @PostMapping("/internal/ai/tools/submit-resume-patch")
     public Result<?> submit(@RequestBody Submission body) {
         try {
-            return Result.ok(service.submit(body.query(),body.patch()));
+            return Result.ok(suggestions.submit(body.query(),body.patch()));
         } catch (ResumePatch.Correction rejected) {
-            // Read-only merge rejected before any version was created.
+            // 本次修改被拒绝，保留上一份有效暂存。
             return Result.fail(422,rejected.reason);
         }
     }
@@ -52,8 +62,8 @@ public class AiResumeToolController {
     }
 
     @PostMapping("/internal/ai/tools/read-resume")
-    public Result<?> read(@RequestBody ResumeReadService.Query query) {
-        return Result.ok(service.read(query));
+    public Result<?> read(@RequestBody ResumeReadService.Query query,@RequestParam(required=false) String suggestionId) {
+        return Result.ok(suggestions.read(query,suggestionId));
     }
 
 }

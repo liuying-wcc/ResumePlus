@@ -20,6 +20,10 @@ public enum ErrorCode {
     ALREADY_APPLIED(4091, 409, "您已投递过该职位"),
     DUPLICATE_NAME(4093, 409, "名称已存在"),
     LIMIT_EXCEEDED(4029, 429, "请求频率已达上限"),
+    AI_EXPIRED(410, 410, "对话执行已过期"),
+    AI_INVALID_ARGUMENT(422, 422, "AI 请求参数无效"),
+    AI_BAD_GATEWAY(502, 502, "模型服务请求失败"),
+    AI_TIMEOUT(504, 504, "AI 服务响应超时"),
     SERVICE_UNAVAILABLE(503, 503, "服务暂不可用，请稍后重试"),
     SYSTEM_ERROR(500, 500, "系统繁忙，请稍后重试");
 

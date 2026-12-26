@@ -22,7 +22,7 @@ public final class ModuleDocuments {
         Map<String,Object> document = pack(rows);
         Map<String,Object> basic = basic(document);
         // Shares, exports and application snapshots must not transmit hidden identity fields.
-        // The private pack(rows) snapshot above retains them for editing and version restoration.
+        // The private pack(rows) snapshot above retains them for editing.
         if (Boolean.TRUE.equals(basic.get("headerHidden")))
             basic.keySet().retainAll(Set.of("headerHidden","presentation","contentSchemaVersion"));
         if (!basic.isEmpty()) basic.put("language", language == null ? "zh-CN" : language);

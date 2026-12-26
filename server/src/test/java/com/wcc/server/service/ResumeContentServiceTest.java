@@ -62,7 +62,7 @@ class ResumeContentServiceTest {
             """),rows.at("/2/data/items"));
     }
 
-    @Test void candidateSectionsMaskPrivateFieldsAndPreserveFalse() throws Exception {
+    @Test void suggestionSectionsMaskPrivateFieldsAndPreserveFalse() throws Exception {
         var doc=mapper.readTree("""
             {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[
                {"name":"demo","current":false,"role":"a@example.net","private":"secret"}]}},
@@ -77,7 +77,7 @@ class ResumeContentServiceTest {
         assertFalse(item.has("private"));
     }
 
-    @Test void pythonWireFormatSupportsSubsequentCandidateEdits() throws Exception {
+    @Test void pythonWireFormatSupportsSubsequentEdits() throws Exception {
         var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
             {"content":[{"id":"81","moduleType":4,"moduleData":{"items":[{"name":"项目"},{"name":"B"}]}},
              {"id":"82","moduleType":8,"moduleData":{"content":"旧"}}]}
@@ -181,124 +181,87 @@ class ResumeContentServiceTest {
         assertFalse(doc.at("/content/0/moduleData/headerHidden").asBoolean());
     }
 
-    @Test void firstPatchKeepsOriginalAndRestoresItAfterCustomModuleChanges() throws Exception {
-        var project=row(81,ModuleTypeEnum.PROJECT,10,Map.of("items",List.of(Map.of("description","<ol><li>原文</li></ol>"))));
-        var custom=row(82,ModuleTypeEnum.CUSTOM,20,Map.of("title","补充","content","原始内容"));
-        resume.setLanguage("zh-CN");
-        var resumes=(ResumeRepository)Proxy.newProxyInstance(ResumeRepository.class.getClassLoader(),
-                new Class<?>[]{ResumeRepository.class},(p,m,a)->switch(m.getName()){
-                    case "getById" -> resume;
-                    case "updateById" -> true;
-                    default -> throw new UnsupportedOperationException(m.getName());
-                });
-        var db=new org.springframework.jdbc.core.JdbcTemplate() {
-            String original;
-            @Override public <T> T queryForObject(String sql,Class<T> type,Object... args) {
-                return type.cast(original!=null);
-            }
-            @Override public <T> List<T> query(String sql,org.springframework.jdbc.core.RowMapper<T> mapper,Object... args) {
-                var rs=(java.sql.ResultSet)Proxy.newProxyInstance(java.sql.ResultSet.class.getClassLoader(),
-                        new Class<?>[]{java.sql.ResultSet.class},(p,m,a)->switch(m.getName()){
-                            case "getString" -> a[0].equals(1) ? original : a[0].equals(4) ? "ORIGINAL" : "hash";
-                            case "getInt" -> 1;
-                            default -> throw new UnsupportedOperationException(m.getName());
-                        });
-                try {return List.of(mapper.mapRow(rs,0));}
-                catch(java.sql.SQLException e){throw new AssertionError(e);}
-            }
-        };
-        var versions=new ResumeVersions(db,resumes,repository(ResumeContentRepository.class,true));
-        var other=section("82","CUSTOM","{}");
-        var patch=new ResumePatch(List.of(section("81","PROJECT","{}",item(1,"{\"description\":\"改写后的文字\"}")),other),List.of());
-        var query=new ResumeReadService.Query(20L,10L,"run",null,versions.baseline(10,20,null));
-        var same=new ResumePatch(List.of(section("81","PROJECT","{}",item(1,"{}")),other),List.of());
-        assertEquals(Map.of("unchanged",true),versions.merge(query,same));
-        var merged=versions.merge(query,patch);
-        db.original=merged.get("original").toString();
-        assertTrue(db.original.contains("<ol><li>原文</li></ol>"));
-        assertTrue(merged.get("document").toString().contains("改写后的文字"));
-        assertFalse(versions.merge(query,patch).containsKey("original"));
-        project.getModuleData().put("items",List.of(Map.of("description","改写后的文字")));
-        custom.setIsDeleted((byte)1);
-        var added=row(83,ModuleTypeEnum.CUSTOM,20,Map.of("title","后来新增","content","新内容"));
-        var detail=versions.detail(10,20,1,null);
-        assertEquals(true,detail.get("original"));
-        versions.apply(10,20,1,(String)detail.get("currentHash"),null);
-        assertTrue(project.getModuleData().toString().contains("<ol><li>原文</li></ol>"));
-        assertEquals(0,custom.getIsDeleted());
-        assertEquals(1,added.getIsDeleted());
-        assertEquals(db.original,versions.detail(10,20,1,null).get("official").toString());
+    @Test void independentChangesPreserveOtherModulesAndPrivateHeaderFields() throws Exception {
+        var basic=row(5,ModuleTypeEnum.BASIC,0,Map.of("name","私人姓名","presentation",Map.of("fontSize",13)));
+        var work=row(6,ModuleTypeEnum.WORK,10,Map.of("items",List.of(Map.of("company","原公司"))));
+        var honors=row(7,ModuleTypeEnum.HONORS,20,Map.of("content","原文"));
+        var reads=new ResumeReadService(null,repository(ResumeContentRepository.class,true));
+        var suggestions=new ResumeSuggestions(null,reads,null,service());
+        var before=reads.document(10L);
+        var edited=before.deepCopy();
+        new ResumePatch(List.of(section("5","BASIC","{\"city\":\"广州\"}"),
+                section("7","HONORS","{\"content\":\"建议\"}"),
+                section("6","WORK","{}",item(1,"{}")),
+                section(null,"PROJECT","{}",item(null,"{\"name\":\"新项目\"}"))),List.of()).apply(edited);
+        var changes=ResumeChange.diff(before,edited);
+        assertEquals(List.of("UPDATE","UPDATE","ADD","REORDER"),changes.stream().map(ResumeChange::operation).toList());
+        assertFalse(changes.get(0).payload().toString().contains("私人姓名"));
+        honors.setModuleData(Map.of("content","用户手改"));
+        basic.getModuleData().put("name","新姓名");
+        for (var change:changes) {
+            var card=change.payload().deepCopy().put("operation",change.operation()).put("contentId",change.contentId())
+                    .put("moduleType",change.moduleType());
+            suggestions.applyCard(20L,10L,card);
+        }
+        assertEquals("新姓名",basic.getModuleData().get("name"));
+        assertEquals("建议",honors.getModuleData().get("content"));
+        assertTrue(work.getSortOrder()>honors.getSortOrder());
+        assertEquals(List.of(Map.of("name","新项目")),records.get(3).getModuleData().get("items"));
+        assertEquals("原公司", mapper.valueToTree(work.getModuleData()).at("/items/0/company").asText());
     }
 
-    @Test void versionApplicationChecksOwnerBaselineAndStaleReplay() {
-        var row=row(81,ModuleTypeEnum.PROJECT,10,Map.of("items",List.of(Map.of("description","原文"))));
-        var resumes=(ResumeRepository)Proxy.newProxyInstance(ResumeRepository.class.getClassLoader(),
-                new Class<?>[]{ResumeRepository.class},(p,m,a)->switch(m.getName()){
-                    case "getById" -> resume;
-                    case "updateById" -> true;
-                    default -> throw new UnsupportedOperationException(m.getName());
-                });
-        var db=new org.springframework.jdbc.core.JdbcTemplate() {
-            String document="""
-                {"schemaVersion":2,"content":[{"id":"81","sortOrder":10,"moduleType":4,
-                "moduleData":{"items":[{"description":"候选"}]}},
-                {"id":"-33","sortOrder":20,"moduleType":6,"moduleData":{"title":"个人优势","content":"<p>测试</p>"}}],
-                "templateId":null,"style":null,"language":"zh-CN"}
-                """;
-            int adoptions;
-            @Override public int update(String sql,Object... args) {
-                if(sql.contains("SET document_json=")) {
-                    assertEquals(1,adoptions);
-                    document=args[0].toString();
-                    assertFalse(document.contains("-33"));
-                    return 1;
-                }
-                assertTrue(sql.contains("adopted_at=COALESCE"));
-                assertArrayEquals(new Object[]{5L,10L,20L},args);
-                adoptions++;
-                return 1;
-            }
-            @Override public <T> List<T> query(String sql,org.springframework.jdbc.core.RowMapper<T> mapper,Object... args) {
-                assertTrue(sql.contains("v.conversation_id=?") && sql.contains("c.is_deleted=0"));
-                if(!Arrays.equals(args,new Object[]{5L,10L,20L,adoptions==0 ? 9L : null})) return List.of();
-                var rs=(java.sql.ResultSet)Proxy.newProxyInstance(java.sql.ResultSet.class.getClassLoader(),
-                        new Class<?>[]{java.sql.ResultSet.class},(p,m,a)->switch(m.getName()){
-                            case "getString" -> a[0].equals(1) ? document : a[0].equals(4) ? (adoptions==0 ? "PENDING" : "ADOPTED") : "initial";
-                            case "getInt" -> 1;
-                            default -> throw new UnsupportedOperationException(m.getName());
-                        });
-                try {return List.of(mapper.mapRow(rs,0));}
-                catch(java.sql.SQLException e){throw new AssertionError(e);}
-            }
-        };
-        resume.setLanguage("zh-CN");
-        var versions=new ResumeVersions(db,resumes,repository(ResumeContentRepository.class,true));
-        var guard=new ResumeReadService(db,versions){
-            @Override public void writable(Long id,Long uid) {}
-        };
-        String hash=versions.baseline(10,20,null);
-        assertThrows(BaseException.class,()->versions.detail(10,20,5,null));
-        assertThrows(BaseException.class,()->guard.apply(10,20,5,hash,8L));
-        assertEquals("PENDING",versions.detail(10,20,5,9L).get("status"));
-        assertThrows(BaseException.class,()->guard.apply(10,20,5,"stale",9L));
-        assertEquals(0,db.adoptions);
-        assertThrows(BaseException.class,()->versions.detail(10,21,5,null));
-        assertThrows(BaseException.class,()->versions.detail(10,20,6,null));
-        assertEquals("原文",((Map<?,?>)((List<?>)row.getModuleData().get("items")).get(0)).get("description"));
-        guard.apply(10,20,5,hash,9L);
-        assertEquals("ADOPTED",versions.detail(10,20,5,null).get("status"));
-        var applied=resume.getUpdateTime();
-        guard.apply(10,20,5,hash,null);
-        assertEquals(applied,resume.getUpdateTime());
-        assertEquals(1,db.adoptions);
-        assertEquals(2,records.size());
-        assertEquals("个人优势",records.get(1).getModuleData().get("title"));
-        assertTrue(db.document.contains(records.get(1).getId().toString()));
-        row.getModuleData().put("items",List.of(Map.of("description","手动编辑")));
-        assertThrows(BaseException.class,()->guard.apply(10,20,5,hash,null));
-        assertTrue(row.getModuleData().toString().contains("手动编辑"));
-        guard.apply(10,20,5,(String)versions.detail(10,20,5,null).get("currentHash"),null);
-        assertTrue(row.getModuleData().toString().contains("候选"));
+    @Test void headerSuggestionsChangeOnlyTheRequestedFields() throws Exception {
+        var basic=row(5,ModuleTypeEnum.BASIC,0,Map.of("intent",Map.of("city","广州"),"name","姓名"));
+        var reads=new ResumeReadService(null,repository(ResumeContentRepository.class,true));
+        var suggestions=new ResumeSuggestions(null,reads,null,service());
+        var visible=reads.document(10L);
+        var hidden=visible.deepCopy();
+        new ResumePatch(List.of(),List.of("5")).apply(hidden);
+        var hide=ResumeChange.diff(visible,hidden).get(0);
+        assertEquals(mapper.readTree("{\"headerHidden\":true}"),hide.payload().path("moduleData"));
+        var show=ResumeChange.diff(hidden,visible).get(0);
+        assertEquals(mapper.readTree("{\"headerHidden\":false}"),show.payload().path("moduleData"));
+        basic.getModuleData().put("intent",Map.of("city","南京"));
+        suggestions.applyCard(20L,10L,hide.payload().put("operation","UPDATE").put("contentId","5").put("moduleType",1));
+        assertEquals(true,basic.getModuleData().get("headerHidden"));
+        assertEquals(Map.of("city","南京"),basic.getModuleData().get("intent"));
+        assertEquals("姓名",basic.getModuleData().get("name"));
+    }
+
+    @Test void deleteAndReorderUseIdsEvenForIdenticallyNamedModules() throws Exception {
+        var first=row(4,ModuleTypeEnum.CUSTOM,10,Map.of("title","经历"));
+        var second=row(5,ModuleTypeEnum.CUSTOM,20,Map.of("title","经历"));
+        var last=row(6,ModuleTypeEnum.WORK,30,Map.of());
+        var reads=new ResumeReadService(null,repository(ResumeContentRepository.class,true));
+        var service=new ResumeSuggestions(null,reads,null,service());
+        var before=reads.document(10L);
+        var after=before.deepCopy();
+        new ResumePatch(List.of(section("6","WORK","{}"),section("4","CUSTOM","{}")),List.of("5")).apply(after);
+        var changes=ResumeChange.diff(before,after);
+        assertEquals(List.of("DELETE","REORDER"),changes.stream().map(ResumeChange::operation).toList());
+        var order=changes.get(1).payload().put("operation","REORDER");
+        assertEquals(mapper.readTree("[\"6\",\"4\"]"),order.path("order"));
+        service.applyCard(20L,10L,order);
+        assertEquals(20,second.getSortOrder());
+        assertTrue(last.getSortOrder()<first.getSortOrder());
+        var delete=changes.get(0).payload().put("operation","DELETE").put("moduleType",6)
+                .put("contentId",changes.get(0).contentId());
+        service.applyCard(20L,10L,delete);
+        assertEquals(1,second.getIsDeleted());
+        assertEquals(0,first.getIsDeleted());
+        assertThrows(BaseException.class,() -> service.applyCard(20L,10L,delete));
+    }
+
+    @Test void replacingNativeModuleInOneTurnProducesOneUpdate() throws Exception {
+        row(5,ModuleTypeEnum.WORK,10,Map.of("items",List.of(Map.of("company","旧公司"))));
+        var before=new ResumeReadService(null,repository(ResumeContentRepository.class,true)).document(10L);
+        var after=before.deepCopy();
+        new ResumePatch(List.of(section(null,"WORK","{}",item(null,"{\"company\":\"新公司\"}"))),List.of("5")).apply(after);
+        var changes=ResumeChange.diff(before,after);
+        assertEquals(1,changes.size(),changes::toString);
+        assertEquals("UPDATE",changes.get(0).operation());
+        assertEquals("5",changes.get(0).contentId());
+        assertEquals("新公司",changes.get(0).payload().at("/moduleData/items/0/company").asText());
     }
 
     @Test void migrationPreservesLegacyDisplayOrderAndDraftsAndIsIdempotent(){

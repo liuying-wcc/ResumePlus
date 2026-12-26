@@ -36,7 +36,31 @@ ResumePlus 提供在线简历编辑、PDF 导出、分享、职位投递、招�
 
 本机 Redis 使用已有的 `redis-7.2-local`，地址为 `127.0.0.1:6379`。启动前确认 MySQL 业务库和 Redis 已就绪。
 
-启用 AI 助手时，Java 和 Python 连接同一数据库。新环境请按[数据库结构快照](docs/assets/architecture/database-schema.json)手动准备五张 AI 表，已有表不要重复创建。Java 还需查询 ai_chat_run 和 ai_conversation。Python 需要会话、执行和消息表的读写权限，包括清理消息所需的 DELETE。
+启用 AI 助手时，Java 和 Python 连接同一数据库。按[数据库结构快照](docs/assets/architecture/database-schema.json)准备五张 AI 表以及 `resume_ai_conversation` 和 `resume_ai_suggestion`。Java 查询 `ai_run` 和 `ai_conversation`，管理简历、会话绑定和模块建议。Python 读写五张 AI 表，包括清理消息所需的 `DELETE`。三端需同步部署。
+
+<details>
+<summary>MySQL 8 新建模块建议表（仅缺表时执行）</summary>
+
+```sql
+CREATE TABLE resume_ai_suggestion (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ user_id BIGINT NOT NULL,
+ resume_id BIGINT NOT NULL,
+ conversation_id BIGINT NOT NULL,
+ request_id VARCHAR(36) NOT NULL,
+ operation VARCHAR(12) NOT NULL,
+ content_id BIGINT NULL,
+ module_type INT NULL,
+ payload JSON NOT NULL,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ INDEX ix_suggestion_request(request_id),
+ INDEX ix_suggestion_owner(user_id,resume_id,conversation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+```
+
+升级时移除旧表 `resume_version`、`resume_ai_stage` 和字段 `resume.ai_version_seq`、`ai_run.publication_pending`。旧版数据不导入建议表。保留正式简历、会话、消息及投递快照。
+
+</details>
 
 两端配置相同的 `AI_INTERNAL_SERVICE_TOKEN`。Java 的 `AI_SERVICE_BASE_URL` 默认指向 `http://127.0.0.1:8000`。开发环境可在本地 `server/.resumeplus-ai-dev.properties` 中配置，勿提交凭证。
 

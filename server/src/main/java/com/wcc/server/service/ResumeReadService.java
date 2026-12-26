@@ -5,17 +5,22 @@ import com.wcc.common.result.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.wcc.pojo.entity.ResumeContent;
+import com.wcc.server.utils.ModuleDocuments;
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class ResumeReadService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JdbcTemplate db;
-    private final ResumeVersions versions;
+    private final com.wcc.server.repository.ResumeContentRepository modules;
     private static final String ACTIVE = """
-        SELECT r.request_id FROM ai_chat_run r JOIN ai_conversation c ON c.id=r.conversation_id
-        WHERE c.resume_id=? AND c.user_id=? AND r.user_id=c.user_id AND c.is_deleted=0
+        SELECT r.request_id FROM ai_run r JOIN ai_conversation c ON c.id=r.conversation_id
+        JOIN resume_ai_conversation b ON b.conversation_id=c.id AND b.user_id=c.user_id
+        WHERE b.resume_id=? AND c.user_id=? AND r.user_id=c.user_id AND c.is_deleted=0
         AND r.active_user_id IS NOT NULL AND r.active_until>UTC_TIMESTAMP(6)
         """;
 
@@ -24,31 +29,37 @@ public class ResumeReadService {
     }
 
     // 与创建执行时的行锁串行化，只覆盖短事务。
-    public void writable(Long id, Long uid) {
+    void lockResume(Long id, Long uid) {
         if (db.queryForList("SELECT id FROM resume WHERE id=? AND user_id=? AND is_deleted=0 FOR UPDATE",id,uid).isEmpty())
             throw new BaseException(ErrorCode.NOT_FOUND);
+    }
+
+    public void writable(Long id, Long uid) {
+        lockResume(id,uid);
         if (!db.queryForList(ACTIVE+" FOR SHARE",String.class,id,uid).isEmpty())
             throw new BaseException(ErrorCode.INVALID_ARGUMENT,"AI 正在回答，暂时无法修改这份简历");
     }
 
-    @Transactional
-    public void apply(long id,long uid,long version,String expected,Long conversationId) {
-        writable(id,uid);
-        versions.apply(id,uid,version,expected,conversationId);
+    public record Query(Long userId, Long resumeId, String requestId) {}
+
+    long active(Query q) {
+        var ids = db.queryForList("""
+            SELECT r.conversation_id FROM ai_run r
+            JOIN ai_conversation c ON c.id=r.conversation_id AND c.user_id=r.user_id
+            JOIN resume_ai_conversation b ON b.conversation_id=c.id AND b.user_id=c.user_id
+            WHERE r.request_id=? AND r.user_id=? AND b.resume_id=? AND c.is_deleted=0
+            AND r.active_user_id IS NOT NULL AND r.active_until>UTC_TIMESTAMP(6) FOR SHARE
+            """,Long.class,q.requestId(),q.userId(),q.resumeId());
+        if (ids.isEmpty()) throw new BaseException(ErrorCode.NOT_FOUND);
+        return ids.get(0);
     }
 
-    public record Query(Long userId,Long resumeId,String requestId,Long versionId,String baseHash) {}
-
-    private void active(Query q) {
-        if(!db.queryForList(ACTIVE,String.class,q.resumeId(),q.userId()).contains(q.requestId()))
-            throw new BaseException(ErrorCode.NOT_FOUND);
-    }
-
-    @Transactional(readOnly=true)
-    public Map<String,Object> read(Query q) {
-        active(q);
-        var document=versions.input(q.resumeId(),q.userId(),q.versionId(),q.baseHash(),q.requestId());
-        return Map.of("sections",visibleSections(document));
+    ObjectNode document(Long id) {
+        var rows = modules.lambdaQuery().eq(ResumeContent::getResumeId,id)
+                .eq(ResumeContent::getIsDeleted,0).list();
+        ObjectNode doc = JSON.valueToTree(ModuleDocuments.pack(rows));
+        for (var row : doc.path("content")) ((ObjectNode)row).put("id", row.path("id").asText());
+        return doc;
     }
 
     static List<Map<String,Object>> visibleSections(com.fasterxml.jackson.databind.JsonNode document) {
@@ -63,18 +74,11 @@ public class ResumeReadService {
         return sections;
     }
 
-    @Transactional(readOnly=true)
-    public Map<String,Object> submit(Query q,ResumePatch patch) {
-        active(q);
-        ResumeVersions.require(patch!=null);
-        return versions.merge(q,patch);
-    }
-
     private static final Set<String> VISIBLE=Set.of("intent","items","position","city","salary","status","school",
         "major","degree","studyType","startDate","endDate","company","name","role","description","highlights",
         "title","content","category","skills","current","level","text");
 
-    private static Object clean(com.fasterxml.jackson.databind.JsonNode node,String key) {
+    static Object clean(com.fasterxml.jackson.databind.JsonNode node,String key) {
         if(node.isBoolean()) return node.booleanValue();
         if(node.isArray()) {
             var values=new ArrayList<Object>();

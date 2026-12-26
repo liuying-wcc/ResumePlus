@@ -7,4 +7,5 @@ public record AiChatStreamDTO(
         String resumeId,
         String conversationId,
         String modelCode,
-        String text, String versionId, String baseHash) {}
+        String text,
+        java.util.List<AiReference> references) {}

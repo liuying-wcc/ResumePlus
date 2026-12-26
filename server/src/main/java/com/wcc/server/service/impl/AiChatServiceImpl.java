@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import com.wcc.server.client.AiPythonClient;
+import com.wcc.server.client.AiServiceException;
 import com.wcc.server.config.properties.AiServiceProperties;
 import com.wcc.server.sse.*;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -22,7 +23,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class AiChatServiceImpl implements AiChatService {
     private final ResumeRepository resumes;
-    private final ResumeVersions versions;
+    private final ResumeConversations conversations;
     private final AiPythonClient python;
     private final AiServiceProperties config;
     private final ThreadPoolTaskExecutor aiStreamExecutor;
@@ -37,9 +38,14 @@ public class AiChatServiceImpl implements AiChatService {
         if (resume == null || resume.getIsDeleted()!=0 || !uid.equals(resume.getUserId()))
             throw new BaseException(ErrorCode.NOT_FOUND);
 
+        if (d.conversationId()!=null) conversations.check(uid,d.resumeId(),d.conversationId());
+        var refs = d.references() == null ? List.<AiReference>of() : d.references();
+        if (refs.stream().anyMatch(ref -> ref == null || !ref.valid()
+                || ("SUGGESTION".equals(ref.source()) && d.conversationId() == null)))
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT);
         var request = new AiChatStreamDTO(UUID.randomUUID().toString(), d.clientMessageId(), uid.toString(),
                 d.resumeId().toString(), Objects.toString(d.conversationId(), null), d.modelCode(), d.text(),
-                Objects.toString(d.versionId(),null), versions.baseline(d.resumeId(),uid,d.baseHash()));
+                refs.stream().distinct().toList());
         log.info("AI access granted requestId={}", request.requestId());
         return forward(uid, request.requestId(), () -> python.stream(request));
     }
@@ -50,6 +56,7 @@ public class AiChatServiceImpl implements AiChatService {
         Resume resume = resumes.getById(resumeId);
         if (resume == null || resume.getIsDeleted()!=0 || !uid.equals(resume.getUserId()))
             throw new BaseException(ErrorCode.NOT_FOUND);
+        conversations.check(uid,resumeId,conversationId);
         return forward(uid, id, () -> python.resume(uid, id, resumeId, conversationId, offset, thinkingOffset));
     }
 
@@ -69,8 +76,10 @@ public class AiChatServiceImpl implements AiChatService {
                         id, ex.getClass().getSimpleName());
                 if (!ctx.finished.get()) {
                     try {
-                        emitter.send(SseEmitter.event().name("error").data(Map.of(
-                                "code", "STREAM_INTERRUPTED", "message", "AI 服务连接中断")));
+                        var error = ex instanceof AiServiceException ai
+                                ? Map.of("code", ai.getAiCode(), "message", ai.getMessage())
+                                : Map.of("code", "STREAM_INTERRUPTED", "message", "AI 服务连接中断");
+                        emitter.send(SseEmitter.event().name("error").data(error));
                     } catch (Exception ignored) { ctx.disconnect(); }
                 }
             } finally {

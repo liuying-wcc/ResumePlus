@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ResumeServiceImpl implements ResumeService {
     private final com.wcc.server.service.ResumeReadService readGuard;
-    private final com.wcc.server.service.ResumeVersions versions;
+    private final com.wcc.server.service.ResumeConversations conversations;
 
     private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
@@ -196,7 +196,7 @@ public class ResumeServiceImpl implements ResumeService {
         readGuard.writable(id,userId);
         getOwnedResume(id, userId);
         // 逻辑删除简历（MyBatis-Plus 自动转 UPDATE is_deleted=1）
-        versions.clear(id,userId);
+        conversations.clear(id,userId);
         resumeRepository.removeById(id);
         // 同时软删其内容模块
         resumeContentRepository.lambdaUpdate()

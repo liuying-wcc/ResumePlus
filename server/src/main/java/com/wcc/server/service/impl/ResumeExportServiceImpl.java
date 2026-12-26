@@ -112,9 +112,10 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                     throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 打印页面不可用，请联系管理员检查前端部署");
                 }
                 page.waitForFunction("() => typeof window.__renderResume === 'function'");
-                // 通过参数传递数据，避免把用户内容拼接为可执行脚本；等待 Vue、字体和图片就绪。
-                page.evaluate("payload => window.__renderResume(payload)",
-                        objectMapper.convertValue(payload, Map.class));
+                // 先用 Jackson 序列化为 JSON 字符串再由浏览器 JSON.parse：
+                // 1) 避免把用户内容拼接为可执行脚本；2) 规避 Playwright Java 序列化器不支持 Long/BigDecimal 等类型的问题。
+                page.evaluate("json => window.__renderResume(JSON.parse(json))",
+                        objectMapper.writeValueAsString(payload));
                 byte[] pdf = page.pdf(new Page.PdfOptions()
                         .setFormat("A4")
                         .setPreferCSSPageSize(true)

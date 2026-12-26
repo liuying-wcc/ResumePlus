@@ -35,9 +35,17 @@ public class AiPythonClient {
                     log.info("AI upstream connected requestId={} protocol={}", chat.requestId(), response.version());
                 return response.body();
             }
-            response.body().close();
-            log.warn("AI internal request rejected path={} status={}", path, response.statusCode());
-            throw new BaseException(response.statusCode() == 404 ? ErrorCode.NOT_FOUND : ErrorCode.SERVICE_UNAVAILABLE);
+            int status = response.statusCode();
+            log.warn("AI internal request rejected status={}", status);
+            try (var in = response.body()) {
+                var error = json.readTree(in.readNBytes(8192));
+                throw AiServiceException.from(status, error.path("code").asText(""));
+            } catch (IOException malformed) {
+                // 网关可能返回 HTML 或截断的响应，仍保留已知 HTTP 状态。
+                throw AiServiceException.from(status, "");
+            }
+        } catch (HttpTimeoutException ex) {
+            throw AiServiceException.from(504, "AI_TIMEOUT");
         } catch (IOException | InterruptedException ex) {
             log.warn("AI internal request failed path={} type={}", path, ex.getClass().getSimpleName());
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();

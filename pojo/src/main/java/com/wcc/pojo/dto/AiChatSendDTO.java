@@ -5,4 +5,5 @@ public record AiChatSendDTO(
         Long conversationId,
         String clientMessageId,
         String modelCode,
-        String text, Long versionId, String baseHash) {}
+        String text,
+        java.util.List<AiReference> references) {}

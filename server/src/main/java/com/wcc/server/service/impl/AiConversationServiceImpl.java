@@ -8,6 +8,7 @@ import com.wcc.pojo.dto.AiHistoryQueryDTO;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.client.AiPythonClient;
 import com.wcc.server.service.AiConversationService;
+import com.wcc.server.service.ResumeConversations;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import java.util.Objects;
 public class AiConversationServiceImpl implements AiConversationService {
     private final ResumeRepository resumes;
     private final AiPythonClient python;
+    private final ResumeConversations conversations;
 
     public JsonNode query(String action, Long resumeId, Long id, String title, String model, Long before) {
         Long uid = UserContext.getUserId();
@@ -27,7 +29,12 @@ public class AiConversationServiceImpl implements AiConversationService {
         var resume = resumes.getById(resumeId);
         if (resume==null || resume.getIsDeleted()!=0 || !uid.equals(resume.getUserId()))
             throw new BaseException(ErrorCode.NOT_FOUND);
-        return python.conversations(new AiHistoryQueryDTO(action, uid.toString(), resumeId.toString(),
-                Objects.toString(id,null), title, model, Objects.toString(before,null)));
+        boolean list="list".equals(action);
+        if (!list) conversations.check(uid,resumeId,id);
+        var result=python.conversations(new AiHistoryQueryDTO(action, uid.toString(), resumeId.toString(),
+                Objects.toString(id,null), title, model, Objects.toString(before,null),
+                list ? conversations.ids(uid,resumeId) : java.util.List.of()));
+        if ("delete".equals(action)) conversations.remove(uid,resumeId,id);
+        return result;
     }
 }

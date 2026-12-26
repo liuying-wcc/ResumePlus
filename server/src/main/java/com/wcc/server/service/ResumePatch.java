@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import com.wcc.pojo.enums.ModuleTypeEnum;
 import java.util.*;
-import static com.wcc.server.service.ResumeVersions.require;
+
 
 /** Python specifies order and sparse changes. Every source belongs to the verified snapshot. */
 public record ResumePatch(List<Section> sections,List<String> deleted) {
@@ -101,9 +101,14 @@ public record ResumePatch(List<Section> sections,List<String> deleted) {
         for(var row:original) {
             if(row.path("moduleType").asInt()==1) basic=(ObjectNode)row;
             if(row==basic && row.path("moduleData").path("headerHidden").asBoolean()) continue;
-            require(byId.put(row.path("id").asText(),(ObjectNode)row)==null);
+            check(byId.put(row.path("id").asText(),(ObjectNode)row)==null);
         }
-        for(var id:deleted) require(byId.remove(id)!=null);
+        var removed=new HashMap<Integer,String>();
+        for(var id:deleted) {
+            var row=byId.remove(id);
+            check(row!=null);
+            removed.put(row.path("moduleType").asInt(),id);
+        }
         var kinds=EnumSet.noneOf(ModuleTypeEnum.class);
         var result=JsonNodeFactory.instance.arrayNode();
         for(var section:sections) {
@@ -115,11 +120,14 @@ public record ResumePatch(List<Section> sections,List<String> deleted) {
             ObjectNode row;
             if(section.id()!=null) {
                 row=byId.remove(section.id());
-                require(row!=null && row.path("moduleType").asInt()==kind.getCode());
+                check(row!=null && row.path("moduleType").asInt()==kind.getCode());
             } else if(kind==ModuleTypeEnum.BASIC && basic!=null) {
                 row=basic;
             } else {
-                row=JsonNodeFactory.instance.objectNode().put("id",Long.toString(-IdWorker.getId())).put("moduleType",kind.getCode());
+                // 同一轮删除又新建唯一的原生模块时，生成一张可独立采纳的更新卡片。
+                String previous=kind==ModuleTypeEnum.CUSTOM ? null : removed.get(kind.getCode());
+                String id=previous==null ? Long.toString(-IdWorker.getId()) : previous;
+                row=JsonNodeFactory.instance.objectNode().put("id",id).put("moduleType",kind.getCode());
                 var data=row.putObject("moduleData");
                 if(LISTS.contains(kind)) data.putArray("items");
                 if(kind==ModuleTypeEnum.BASIC) data.put("contentSchemaVersion",2);
@@ -128,7 +136,7 @@ public record ResumePatch(List<Section> sections,List<String> deleted) {
             if(kind==ModuleTypeEnum.BASIC) result.insert(0,row);
             else result.add(row);
         }
-        require(byId.isEmpty());
+        check(byId.isEmpty());
         if(basic!=null && !kinds.contains(ModuleTypeEnum.BASIC)) {
             // Presentation and private identity stay attached to the resume.
             ((ObjectNode)basic.get("moduleData")).put("headerHidden",true);
