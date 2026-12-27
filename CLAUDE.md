@@ -12,6 +12,15 @@
 - 修改简历内容或模板时，联查编辑、渲染、诊断、分享和 PDF，确保历史投递快照保持投递时的内容与样式。
 - 业务能力和限制以实际实现为准，不将规划、教学示例或历史记录描述为已经可用的功能。
 
+## 数据库迁移
+
+- 使用 `server` 模块的 `flyway-maven-plugin` 手动管理 MySQL 表结构变更（不随应用启动执行），脚本放在 `server/src/main/resources/db/migration/`。
+- 当前已有数据库作为基线版本 `V1`；后续变更一律新增 `V2__xxx.sql`、`V3__xxx.sql`（双下划线），不得修改已执行的历史脚本。
+- 在 `ResumePlus/server` 目录通过命令行执行（密码通过 `-Dflyway.password=...` 或环境变量传入，禁止写入 `pom.xml`）：
+  - 首次标记基线：`mvn flyway:baseline -Dflyway.password=<密码>`
+  - 查看迁移状态：`mvn flyway:info -Dflyway.password=<密码>`
+  - 执行待定迁移：`mvn flyway:migrate -Dflyway.password=<密码>`
+
 ## 测试
 
 - 按改动范围选择并运行相关测试；新增关键业务或修复缺陷时，补充覆盖正常、异常和边界行为的回归用例。
