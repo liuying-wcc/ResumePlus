@@ -16,13 +16,13 @@ ResumePlus 是本机个人简历工作台。Java 负责所有者认证、简历�
 | Chromium | 仅 PDF 所需，版本应匹配 Playwright |
 | 中文字体 | Linux PDF 需可用中文字体及浏览器系统依赖 |
 
-开发默认配置位于 [application-dev.yml](server/src/main/resources/application-dev.yml)，生产配置位于 [application-prod.yml](server/src/main/resources/application-prod.yml)。物理字段和索引见[数据库设计](docs/后端架构.md#5-数据库与-redis-数据设计)，本地数据库记录不随仓库提供。
+开发默认配置位于 [application-dev.yml](server/src/main/resources/application-dev.yml)，生产配置位于 [application-prod.yml](server/src/main/resources/application-prod.yml)。开发环境的敏感值放在被 Git 忽略的本地 `server/application-local.yml`，不写入已跟踪的配置文件。物理字段和索引见[数据库设计](docs/后端架构.md#5-数据库与-redis-数据设计)，本地数据库记录不随仓库提供。
 
 ## 本地启动
 
 ### 1. 配置连接
 
-开发默认使用 dev profile。根据本机环境设置数据库、Redis 连接，可使用以下 Spring 环境变量覆盖配置。
+开发默认使用 dev profile。首次启动前在本机创建 `server/application-local.yml`，填写四个顶层键：`SPRING_DATASOURCE_PASSWORD`、`SPRING_DATA_REDIS_PASSWORD`、`JWT_SECRET`、`AI_INTERNAL_SERVICE_TOKEN`，值只保存在本机。该文件已被 Git 忽略，由 `application-dev.yml` 作为可选配置导入，并为其中的占位符提供值；也可以用同名环境变量提供这些值，或用下列 Spring 环境变量覆盖其他配置。
 
 | 环境变量 | 配置含义 |
 | --- | --- |
@@ -32,13 +32,13 @@ ResumePlus 是本机个人简历工作台。Java 负责所有者认证、简历�
 | UPLOAD_DIR | 头像上传根目录，默认 `./uploads` |
 | RESUME_PRINT_PAGE_URL | 打印页，默认 `http://localhost:5173/print/resume` |
 
-上传相对路径以服务工作目录为基准；切换启动位置时应确认文件目录。敏感值由本机环境或受保护的部署配置提供。
+上传相对路径以服务工作目录为基准；切换启动位置时应确认文件目录。敏感值由本地被忽略配置或环境变量提供，不随仓库分发。
 
 本机 Redis 使用已有的 `redis-7.2-local`，地址为 `127.0.0.1:6380`。启动前确认 MySQL 业务库和 Redis 已就绪。
 
 开发环境的 Redis DB 0 只使用 `resumeplus:` 前缀。Java 默认仅监听回环地址。CLI 授权见 [只读客户端](../ResumePlusCLI/README.md)。
 
-启用 AI 助手时，Java 与 Python 使用同一数据库。Python 管理五张 AI 表，Java 管理简历、会话绑定和模块建议。两端配置相同的 `AI_INTERNAL_SERVICE_TOKEN`。Java 的 `AI_SERVICE_BASE_URL` 默认指向 `http://127.0.0.1:8000`。开发环境可在本地 `server/.resumeplus-ai-dev.properties` 中配置，勿提交凭证。
+启用 AI 助手时，Java 与 Python 使用同一数据库。Python 管理五张 AI 表，Java 管理简历、会话绑定和模块建议。两端配置相同的 `AI_INTERNAL_SERVICE_TOKEN`。Java 的 `AI_SERVICE_BASE_URL` 默认指向 `http://127.0.0.1:8000`。开发环境将该 Token 与其他敏感值统一放在本地 `server/application-local.yml` 中配置，勿提交凭证。
 
 ### 2. 构建并运行后端
 

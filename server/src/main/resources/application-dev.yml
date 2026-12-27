@@ -12,9 +12,9 @@ spring:
   config:
     # 兼容以工作区、后端仓库或 server 模块为工作目录的本地启动方式。
     import:
-      - optional:file:./ResumePlus/server/.resumeplus-ai-dev.properties
-      - optional:file:./server/.resumeplus-ai-dev.properties
-      - optional:file:./.resumeplus-ai-dev.properties
+      - optional:file:./ResumePlus/server/application-local.yml
+      - optional:file:./server/application-local.yml
+      - optional:file:./application-local.yml
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/resume_plus?serverTimezone=GMT%2B8&characterEncoding=utf-8&useSSL=false&zeroDateTimeBehavior=convertToNull&allowPublicKeyRetrieval=true
