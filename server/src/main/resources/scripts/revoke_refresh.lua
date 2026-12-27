@@ -1,3 +1,4 @@
+if ARGV[3] ~= 'resumeplus:auth:refresh-token:' then return redis.error_reply('invalid key prefix') end
 -- 登出与轮换互斥执行；若旧 token 已轮换，同时注销其后继会话。
 -- 会话集合是有效性依据，删除成员后宽限缓存也无法恢复该会话。
 redis.call('DEL', KEYS[1])
