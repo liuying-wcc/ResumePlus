@@ -33,4 +33,39 @@ build/
 ### VS Code ###
 .vscode/
 
+### Local credentials and private files ###
+# Environment files may contain API keys; keep only the placeholder example.
+.env
+.env.*
+!.env.example
+.envrc
+.direnv/
+.git-credentials
+.npmrc
+.pypirc
+.netrc
+_netrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.p8
+*.ppk
+id_rsa*
+id_ed25519*
+.secrets/
+application-local.*
+*.log
+logs/
+
+# Avatars, resume photos, and other user-uploaded files are private runtime data.
+uploads/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
 docs/
