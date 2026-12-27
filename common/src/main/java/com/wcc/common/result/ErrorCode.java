@@ -17,7 +17,6 @@ public enum ErrorCode {
     USER_NOT_FOUND(4020, 404, "用户不存在"),
     SHARE_EXPIRED(4011, 404, "分享链接已过期"),
     CONFLICT(4090, 409, "数据状态已变化，请刷新后重试"),
-    ALREADY_APPLIED(4091, 409, "您已投递过该职位"),
     DUPLICATE_NAME(4093, 409, "名称已存在"),
     LIMIT_EXCEEDED(4029, 429, "请求频率已达上限"),
     AI_EXPIRED(410, 410, "对话执行已过期"),

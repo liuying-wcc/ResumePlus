@@ -39,7 +39,6 @@ public class Resume implements Serializable {
 
     private String industry;
 
-    private Long privacySettingId;
 
     private String highestEdu;
 

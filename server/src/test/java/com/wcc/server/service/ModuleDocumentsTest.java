@@ -17,9 +17,7 @@ class ModuleDocumentsTest {
         var document=ModuleDocuments.pack(List.of(a,b,c,deleted));
         var rows=(List<?>)document.get("content");
         assertEquals(3,rows.size());assertEquals(13L,((Map<?,?>)rows.get(0)).get("id"));
-        var score=ModuleDocuments.scoring(document);
-        assertTrue(score.containsKey("custom:11"));assertTrue(score.containsKey("custom:13"));
-        assertFalse(score.containsKey("schemaVersion"));assertFalse(score.containsKey("sortOrder"));
+        assertEquals(11L, ((Map<?,?>)rows.get(2)).get("id"));
     }
     @Test void basicReadsVersionedAndHistoricalSnapshotsWithoutMutatingEither() {
         var old=Map.<String,Object>of("1",Map.of("name","历史姓名"));

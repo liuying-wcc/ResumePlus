@@ -30,7 +30,4 @@ public class LoginVO implements Serializable {
 
     /** 用户类型（1=求职者, 2=招聘者, 3=管理员） */
     private Integer userType;
-
-    /** 管理员职能（仅 userType=3 时返回：0超级/1运营/2审核/3数据分析师） */
-    private Integer adminType;
 }

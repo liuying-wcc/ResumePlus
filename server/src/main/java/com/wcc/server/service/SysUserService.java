@@ -3,7 +3,6 @@ package com.wcc.server.service;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
-import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.dto.UserProfileUpdateDTO;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
@@ -22,11 +21,6 @@ public interface SysUserService {
      * 登录：校验验证码 → Spring Security 认证 → 签发双 Token（Access 2h + Refresh 7d）
      */
     LoginVO login(LoginDTO dto);
-
-    /**
-     * 注册：校验验证码/密码一致/用户名唯一 → BCrypt 加密建用户 → 自动登录签发双 Token
-     */
-    LoginVO register(RegisterDTO dto);
 
     /**
      * 刷新 Token：校验 Refresh Token（签名/过期/typ）→ 轮换签发新 token 对。

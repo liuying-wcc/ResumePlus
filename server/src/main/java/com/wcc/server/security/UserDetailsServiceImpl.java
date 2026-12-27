@@ -30,31 +30,17 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                         .eq(SysUser::getUserName, username)
                         .eq(SysUser::getIsDeleted, (byte) 0)
         );
-        if (sysUser == null) {
-            throw new UsernameNotFoundException("用户不存在: " + username);
+        if (sysUser == null || !sysUser.isLocalOwner()) {
+            throw new UsernameNotFoundException("本机账号不可用");
         }
 
-        // 2. 检查账号状态
-        if (sysUser.getStatus() == 0) {
-            throw new UsernameNotFoundException("账号已被禁用");
-        }
-
-        // 3. 用户类型 → Spring Security 角色标识
-        Integer typeCode = sysUser.getUserType().getCode();
-        String roleName;
-        if (typeCode == 1) roleName = "APPLICANT";
-        else if (typeCode == 2) roleName = "RECRUITER";
-        else if (typeCode == 3) roleName = "ADMIN";
-        else throw new UsernameNotFoundException("未知用户类型");
-
-        // 4. 保留登录需要的用户信息，认证成功后无需再次查询用户表
         return new LoginUser(
                 sysUser.getId(),
                 sysUser.getUserName(),
                 sysUser.getPassWord(),
                 sysUser.getAvatar(),
                 sysUser.getUserType(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + roleName))
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER"))
         );
     }
 }

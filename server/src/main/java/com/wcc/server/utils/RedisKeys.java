@@ -6,9 +6,12 @@ public final class RedisKeys {
     public static final String PREFIX = "resumeplus:";
     public static final String CAPTCHA_RATE = PREFIX + "rate:captcha:{ip}";
     public static final String LOGIN_RATE = PREFIX + "rate:login:{ip}";
-    public static final String REGISTER_RATE = PREFIX + "rate:register:{ip}";
     public static final String REFRESH_RATE = PREFIX + "rate:refresh:{ip}";
     public static final String REFRESH_TOKEN_PREFIX = PREFIX + "auth:refresh-token:";
+
+    private static final java.util.regex.Pattern VALID = java.util.regex.Pattern.compile(
+            PREFIX + "(?:auth:(?:captcha|revoked-token|refresh-token|user-sessions|refresh-grace):[A-Za-z0-9_-]+"
+                    + "|rate:(?:captcha|login|refresh):[A-Za-z0-9._:%-]+)");
 
     private RedisKeys() {}
 
@@ -37,9 +40,10 @@ public final class RedisKeys {
         return PREFIX + "auth:refresh-grace:" + oldRefreshTokenId;
     }
 
-    /** String（JSON 整数）：消息未读数。 */
-    public static String unreadCount(Long userId) {
-        return PREFIX + "msg:unread:" + userId;
+    public static String requireValid(String key) {
+        if (key == null || !VALID.matcher(key).matches()) {
+            throw new IllegalArgumentException("非法 Redis 键");
+        }
+        return key;
     }
-
 }

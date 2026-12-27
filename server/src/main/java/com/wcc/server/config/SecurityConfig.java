@@ -44,17 +44,13 @@ public class SecurityConfig {
                 // 不再重新走 JWT 过滤器（OncePerRequestFilter 默认跳过 ASYNC），此处放行避免二次鉴权失败
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/internal/ai/**").hasAuthority("AI_INTERNAL")
-                .requestMatchers("/auth/**").permitAll()
-                .requestMatchers("/common/**").permitAll()
-                .requestMatchers("/share/**").permitAll()
-                // 上传文件静态访问（头像等，img 标签无 Authorization 头）
+                .requestMatchers("/auth/login", "/auth/captcha", "/auth/refresh", "/auth/logout").permitAll()
+                .requestMatchers("/cli/**").hasAuthority("CLI_READ")
+                .requestMatchers("/share/**", "/applicant/resumes/*/share").denyAll()
                 .requestMatchers("/uploads/**").permitAll()
-                // WebSocket 握手：token 在 URL query（非 Authorization 头），放行后由 MessageWebSocketHandler 自校验
-                .requestMatchers("/ws/**").permitAll()
-                .requestMatchers("/admin/**").hasRole("ADMIN")
-                .requestMatchers("/recruiter/**").hasRole("RECRUITER")
-                .requestMatchers("/applicant/**").hasRole("APPLICANT")
-                .anyRequest().authenticated()
+                .requestMatchers("/applicant/**", "/common/templates", "/common/templates/*",
+                        "/common/dicts", "/user/**", "/auth/password/change").hasRole("OWNER")
+                .anyRequest().denyAll()
             )
 
             // 4. 异常处理（401 / 403）

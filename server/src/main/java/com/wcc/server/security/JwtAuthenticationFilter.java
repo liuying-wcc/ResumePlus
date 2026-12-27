@@ -37,6 +37,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final TokenBlacklistService tokenBlacklistService;
     private final ObjectMapper objectMapper;
+    private final com.wcc.server.service.CliCredentials cli;
+    private final com.wcc.server.mapper.SysUserMapper users;
 
     @Override
     protected void doFilterInternal(
@@ -48,7 +50,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // 只处理需要认证的路径（匹配 SecurityConfig 中非 permitAll 的路径）
         String token = extractTokenFromRequest(request);
 
-        if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
+        if (request.getServletPath() != null && request.getServletPath().startsWith("/cli/")) {
+            Long owner = cli.owner(token);
+            if (owner != null) {
+                SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                        owner, null, List.of(new SimpleGrantedAuthority("CLI_READ"))));
+                UserContext.setUserId(owner);
+            }
+        } else if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
             try {
                 // 1. 拒绝 Refresh Token 充当 Access Token（typ=refresh 只能作为 /auth/refresh 的请求体凭证）
                 if (jwtUtils.isRefreshToken(token)) {
@@ -71,6 +80,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         // 3. 有效 token：解析用户信息
                         Long userId = jwtUtils.getUserIdFromToken(token);
                         String role = jwtUtils.getRoleFromToken(token);
+
+                        var owner = users.selectById(userId);
+                        if (!"OWNER".equals(role) || owner == null || !owner.isLocalOwner()) {
+                            writeUnauthorized(response, "请使用本机所有者登录");
+                            return;
+                        }
 
                         // 4. 设置 Spring Security 上下文
                         SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);

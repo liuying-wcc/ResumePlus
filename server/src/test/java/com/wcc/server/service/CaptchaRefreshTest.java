@@ -28,13 +28,13 @@ class CaptchaRefreshTest {
     };
 
     private SysUserServiceImpl service(Producer source) {
-        return new SysUserServiceImpl(source, redis, null, null, null, null, null, null, null, null);
+        return new SysUserServiceImpl(source, redis, null, null, null, null, null, null, null);
     }
 
     private class RecordingRedis extends RedisUtils {
         List<String> keys;
         String[] args;
-        RecordingRedis() { super(null, null); }
+        RecordingRedis() { super(null); }
         @Override
         @SuppressWarnings("unchecked")
         public <T> T executeText(RedisScript<T> script, List<String> keys, String... args) {

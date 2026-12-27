@@ -23,11 +23,13 @@ import java.util.stream.Collectors;
 @Slf4j
 public class SysDictionaryServiceImpl implements SysDictionaryService {
 
+    private static final List<String> RETIRED = List.of("company_scale", "company_type");
     private final SysDictionaryRepository dictRepository;
 
     @Override
     public Map<String, List<DictItemVO>> getAllDicts() {
         List<SysDictionary> list = dictRepository.lambdaQuery()
+                .notIn(SysDictionary::getType, RETIRED)
                 .eq(SysDictionary::getIsActive, (byte) 1)
                 .orderByAsc(SysDictionary::getType)
                 .orderByAsc(SysDictionary::getSort)
@@ -43,6 +45,7 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
     @Override
     public List<SysDictionary> listAll() {
         return dictRepository.lambdaQuery()
+                .notIn(SysDictionary::getType, RETIRED)
                 .orderByAsc(SysDictionary::getType)
                 .orderByAsc(SysDictionary::getSort)
                 .list();
@@ -52,6 +55,7 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
     public void create(DictDTO dto, Long userId) {
         validate(dto);
         Long exist = dictRepository.lambdaQuery()
+                .notIn(SysDictionary::getType, RETIRED)
                 .eq(SysDictionary::getType, dto.getType())
                 .eq(SysDictionary::getCode, dto.getCode())
                 .count();
@@ -76,7 +80,7 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
     @Override
     public void update(Long id, DictDTO dto, Long userId) {
         SysDictionary dict = dictRepository.getById(id);
-        if (dict == null) {
+        if (dict == null || RETIRED.contains(dict.getType())) {
             throw new BaseException(ErrorCode.NOT_FOUND, "字典项不存在");
         }
         validate(dto);
@@ -91,12 +95,14 @@ public class SysDictionaryServiceImpl implements SysDictionaryService {
 
     @Override
     public void delete(Long id) {
+        var row = dictRepository.getById(id);
+        if (row == null || RETIRED.contains(row.getType())) throw new BaseException(ErrorCode.NOT_FOUND);
         dictRepository.removeById(id);
         log.info("删除字典项: id={}", id);
     }
 
     private void validate(DictDTO dto) {
-        if (dto.getType() == null || dto.getType().isBlank()) {
+        if (dto.getType() == null || dto.getType().isBlank() || RETIRED.contains(dto.getType())) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "字典类型不能为空");
         }
         if (!StringUtils.hasText(dto.getCode())) {

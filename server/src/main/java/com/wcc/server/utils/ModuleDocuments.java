@@ -38,14 +38,4 @@ public final class ModuleDocuments {
         }
         return document.get("1") instanceof Map<?,?> data ? (Map<String,Object>) data : Map.of();
     }
-    @SuppressWarnings("unchecked")
-    public static Map<String,Object> scoring(Map<String,Object> document) {
-        if (!(document.get("content") instanceof List<?> rows)) return document;
-        Map<String,Object> result = new LinkedHashMap<>();
-        for (Object value : rows) if (value instanceof Map<?,?> row) {
-            String type = String.valueOf(row.get("moduleType"));
-            result.put(type.equals("6") ? "custom:" + row.get("id") : type, row.get("moduleData"));
-        }
-        return result;
-    }
 }

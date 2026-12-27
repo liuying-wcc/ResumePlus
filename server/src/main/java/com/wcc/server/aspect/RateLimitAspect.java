@@ -48,7 +48,7 @@ public class RateLimitAspect {
             Long userId = UserContext.getUserId();
             key = key.replace("{userId}", String.valueOf(userId));
         }
-        return key;
+        return com.wcc.server.utils.RedisKeys.requireValid(key);
     }
 
     private String getClientIp() {

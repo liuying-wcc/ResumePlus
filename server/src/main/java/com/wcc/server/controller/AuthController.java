@@ -4,7 +4,6 @@ import com.wcc.common.result.Result;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
-import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
@@ -51,15 +50,6 @@ public class AuthController {
     @AuditLog("用户登录")
     public Result<LoginVO> login(@RequestBody LoginDTO dto) {
         return Result.ok(sysUserService.login(dto));
-    }
-
-    /**
-     * 注册（注册成功自动登录返回 Token）
-     */
-    @PostMapping("/register")
-    @RateLimit(key = RedisKeys.REGISTER_RATE, limit = RedisPolicy.REGISTER_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
-    public Result<LoginVO> register(@RequestBody RegisterDTO dto) {
-        return Result.ok(sysUserService.register(dto));
     }
 
     /**

@@ -24,7 +24,7 @@ class SecurityDependencyTest {
             var blacklist = new TokenBlacklistService(null,jwt) {
                 @Override public boolean isBlacklisted(String id) { throw failure; }
             };
-            var filter = new JwtAuthenticationFilter(jwt,blacklist,new ObjectMapper());
+            var filter = new JwtAuthenticationFilter(jwt,blacklist,new ObjectMapper(),null,null);
             var request = (HttpServletRequest) Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{HttpServletRequest.class},
                     (proxy,method,args) -> switch(method.getName()) {
                         case "getHeader" -> "Authorization".equals(args[0]) ? "Bearer " + token : null;

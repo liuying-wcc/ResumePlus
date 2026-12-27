@@ -24,6 +24,14 @@ public class ResumeReadService {
         AND r.active_user_id IS NOT NULL AND r.active_until>UTC_TIMESTAMP(6)
         """;
 
+    /** CLI only reads saved content. Never run editor initialization or expose contact fields. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<Map<String,Object>> cliSections(long id, long uid) {
+        if (db.queryForList("SELECT id FROM resume WHERE id=? AND user_id=? AND is_deleted=0",id,uid).isEmpty())
+            throw new BaseException(ErrorCode.NOT_FOUND);
+        return visibleSections(document(id));
+    }
+
     public boolean busy(Long id, Long uid) {
         return !db.queryForList(ACTIVE, String.class, id, uid).isEmpty();
     }

@@ -1,23 +1,18 @@
 package com.wcc.server.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.google.code.kaptcha.Producer;
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
-import com.wcc.pojo.dto.RegisterDTO;
 import com.wcc.pojo.dto.UserProfileUpdateDTO;
-import com.wcc.pojo.entity.SysAdmin;
 import com.wcc.pojo.entity.SysUser;
-import com.wcc.pojo.enums.UserTypeEnum;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
 import com.wcc.pojo.vo.UserProfileVO;
 import com.wcc.server.config.properties.ResumePlusProperties;
-import com.wcc.server.mapper.SysAdminMapper;
 import com.wcc.server.mapper.SysUserMapper;
 import com.wcc.server.security.JwtUtils;
 import com.wcc.server.security.LoginUser;
@@ -65,7 +60,6 @@ public class SysUserServiceImpl implements SysUserService {
     private final TokenBlacklistService tokenBlacklistService;
     private final RefreshTokenSessionService refreshTokenSessions;
     private final SysUserMapper sysUserMapper;
-    private final SysAdminMapper sysAdminMapper;
     private final PasswordEncoder passwordEncoder;
     private final ResumePlusProperties resumePlusProperties;
 
@@ -121,7 +115,7 @@ public class SysUserServiceImpl implements SysUserService {
         LoginUser loginUser = (LoginUser) authentication.getPrincipal();
         Long userId = loginUser.getUserId();
 
-        String roleName = roleCodeToName(loginUser.getUserType().getCode());
+        String roleName = "OWNER";
         TokenVO tokens = issueTokenPair(userId, roleName);
 
         log.info("登录成功: userId={}, role={}", userId, roleName);
@@ -132,58 +126,15 @@ public class SysUserServiceImpl implements SysUserService {
                 .userName(loginUser.getUsername())
                 .avatar(loginUser.getAvatar())
                 .userType(loginUser.getUserType().getCode())
-                .adminType(loadAdminType(userId, loginUser.getUserType()))
-                .build();
-    }
-
-    @Override
-    public LoginVO register(RegisterDTO dto) {
-        validateCaptcha(dto.getCaptchaKey(), dto.getCaptchaCode());
-
-        if (!dto.getPassword().equals(dto.getConfirmPassword())) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "两次密码不一致");
-        }
-        if (dto.getUserType() == null || (dto.getUserType() != 1 && dto.getUserType() != 2)) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "用户类型不正确");
-        }
-
-        Long existCount = sysUserMapper.selectCount(
-                new LambdaQueryWrapper<SysUser>()
-                        .eq(SysUser::getUserName, dto.getUsername())
-                        .eq(SysUser::getIsDeleted, (byte) 0));
-        if (existCount != null && existCount > 0) {
-            throw new BaseException(ErrorCode.DUPLICATE_NAME, "用户名已存在");
-        }
-
-        SysUser newUser = SysUser.builder()
-                .userName(dto.getUsername())
-                .passWord(passwordEncoder.encode(dto.getPassword()))
-                .userType(dto.getUserType() == 1 ? UserTypeEnum.JOB_SEEKER : UserTypeEnum.RECRUITER)
-                .status((byte) 1)
-                .createTime(LocalDateTime.now())
-                .updateTime(LocalDateTime.now())
-                .isDeleted((byte) 0)
-                .build();
-        sysUserMapper.insert(newUser);
-
-        String roleName = roleCodeToName(dto.getUserType());
-        TokenVO tokens = issueTokenPair(newUser.getId(), roleName);
-
-        log.info("注册成功: userId={}, username={}", newUser.getId(), dto.getUsername());
-        return LoginVO.builder()
-                .token(tokens.getToken())
-                .refreshToken(tokens.getRefreshToken())
-                .userId(newUser.getId())
-                .userName(newUser.getUserName())
-                .avatar(null)
-                .userType(dto.getUserType())
                 .build();
     }
 
     @Override
     public void changePassword(PasswordChangeDTO dto, String rawToken) {
-        if (!dto.getNewPassword().equals(dto.getConfirmPassword())) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "两次密码不一致");
+        if (dto.getNewPassword() == null || dto.getNewPassword().length() < 8
+                || dto.getNewPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || !dto.getNewPassword().equals(dto.getConfirmPassword())) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "新密码至少 8 位且不超过 72 字节，两次输入必须一致");
         }
 
         Long userId = com.wcc.common.context.UserContext.getUserId();
@@ -225,11 +176,11 @@ public class SysUserServiceImpl implements SysUserService {
 
         // 重查用户：角色变更/账号禁用最迟 7 天内生效（无需等 Refresh Token 自然过期）
         SysUser sysUser = sysUserMapper.selectById(userId);
-        if (sysUser == null || sysUser.getStatus() != 1) {
+        if (sysUser == null || !sysUser.isLocalOwner() || !"OWNER".equals(jwtUtils.getRoleFromToken(rawToken))) {
             throw new BaseException(ErrorCode.UNAUTHENTICATED, "账号不可用，请重新登录");
         }
 
-        String roleName = roleCodeToName(sysUser.getUserType().getCode());
+        String roleName = "OWNER";
         TokenVO tokens = refreshTokenSessions.rotate(userId, oldRefreshTokenId, roleName);
         log.info("Token 刷新成功: userId={}", userId);
         return tokens;
@@ -359,26 +310,5 @@ public class SysUserServiceImpl implements SysUserService {
         if (result != 1) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "验证码错误");
         }
-    }
-
-    private String roleCodeToName(Integer code) {
-        return switch (code) {
-            case 1 -> "APPLICANT";
-            case 2 -> "RECRUITER";
-            case 3 -> "ADMIN";
-            default -> throw new IllegalArgumentException("未知用户类型: " + code);
-        };
-    }
-
-    /** 管理员登录时加载职能类型（sys_admin.admin_type），非管理员返回 null */
-    private Integer loadAdminType(Long userId, UserTypeEnum userType) {
-        if (userType != UserTypeEnum.ADMIN) {
-            return null;
-        }
-        SysAdmin admin = sysAdminMapper.selectOne(
-                new LambdaQueryWrapper<SysAdmin>()
-                        .eq(SysAdmin::getUserId, userId)
-                        .eq(SysAdmin::getIsDeleted, (byte) 0));
-        return admin == null || admin.getAdminType() == null ? null : admin.getAdminType().getCode();
     }
 }

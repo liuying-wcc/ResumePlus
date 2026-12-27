@@ -41,6 +41,12 @@ public class SysUser implements Serializable {
     private UserTypeEnum userType;
 
     private byte status;
+    private Integer ownerSlot;
+
+    public boolean isLocalOwner() {
+        return Integer.valueOf(1).equals(ownerSlot) && status == 1 && isDeleted == 0
+                && userType == UserTypeEnum.JOB_SEEKER;
+    }
 
     private Long createUser;
 
