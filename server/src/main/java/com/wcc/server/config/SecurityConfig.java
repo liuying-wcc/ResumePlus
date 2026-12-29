@@ -45,11 +45,11 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/internal/ai/**").hasAuthority("AI_INTERNAL")
                 .requestMatchers("/auth/login", "/auth/captcha", "/auth/refresh", "/auth/logout").permitAll()
-                .requestMatchers("/cli/**").hasAuthority("CLI_READ")
+                .requestMatchers("/cli/**").denyAll()
                 .requestMatchers("/share/**", "/applicant/resumes/*/share").denyAll()
                 .requestMatchers("/uploads/**").permitAll()
                 .requestMatchers("/applicant/**", "/common/templates", "/common/templates/*",
-                        "/common/dicts", "/user/**", "/auth/password/change").hasRole("OWNER")
+                        "/common/enums/*", "/user/**", "/auth/password/change").hasRole("OWNER")
                 .anyRequest().denyAll()
             )
 

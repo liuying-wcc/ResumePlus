@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * 请求日志拦截器：记录每个接口的耗时、请求信息、统计请求次数。
  *
- * <p>统计指标可通过 /actuator 或自定义接口暴露（后续扩展）。</p>
+ * 不记录查询参数或请求正文。
  */
 @Slf4j
 @Component
@@ -46,13 +46,12 @@ public class LogInterceptor implements HandlerInterceptor {
         Long userId = UserContext.getUserId();
 
         // 4. 请求信息摘要
-        log.info("[{}] → {} {} | IP: {} | User: {} | Params: {}",
+        log.info("[{}] → {} {} | IP: {} | User: {}",
                 requestId,
                 request.getMethod(),
                 request.getRequestURI(),
                 getClientIp(request),
-                userId != null ? userId : "anonymous",
-                sanitizeParams(request.getQueryString()));
+                userId != null ? userId : "anonymous");
 
         return true;
     }
@@ -123,19 +122,4 @@ public class LogInterceptor implements HandlerInterceptor {
         return ip;
     }
 
-    /**
-     * 脱敏查询参数（避免记录敏感信息）
-     */
-    private String sanitizeParams(String queryString) {
-        if (queryString == null) return "";
-        // 隐藏密码和 token 参数
-        return queryString.replaceAll("(?i)(password|token|secret)=[^&]*", "$1=****");
-    }
-
-    /**
-     * 获取当前请求计数（可暴露给监控接口）
-     */
-    public static long getRequestCount() {
-        return requestCounter.get();
-    }
 }

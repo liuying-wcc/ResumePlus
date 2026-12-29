@@ -3,7 +3,6 @@ package com.wcc.server.service;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
-import com.wcc.pojo.dto.UserProfileUpdateDTO;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
@@ -39,14 +38,9 @@ public interface SysUserService {
     void changePassword(PasswordChangeDTO dto, String rawToken);
 
     /**
-     * 获取当前用户个人资料
+     * 获取当前用户账号资料（userId / userName / avatar）
      */
     UserProfileVO getProfile(Long userId);
-
-    /**
-     * 更新当前用户个人资料（性别/出生日期/手机号）
-     */
-    void updateProfile(Long userId, UserProfileUpdateDTO dto);
 
     /**
      * 上传头像：校验图片 → 存本地磁盘 → 更新 sys_user.avatar → 返回可访问 URL

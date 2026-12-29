@@ -28,6 +28,4 @@ public class LoginVO implements Serializable {
     /** 头像 URL */
     private String avatar;
 
-    /** 用户类型（1=求职者, 2=招聘者, 3=管理员） */
-    private Integer userType;
 }

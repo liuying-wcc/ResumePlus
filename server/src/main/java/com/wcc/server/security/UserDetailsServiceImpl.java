@@ -39,7 +39,6 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                 sysUser.getUserName(),
                 sysUser.getPassWord(),
                 sysUser.getAvatar(),
-                sysUser.getUserType(),
                 List.of(new SimpleGrantedAuthority("ROLE_OWNER"))
         );
     }

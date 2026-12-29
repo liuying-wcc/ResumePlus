@@ -32,7 +32,7 @@ public class JwtUtils {
      * 生成 Access Token（typ=access，有效期 2h，日常请求携带）
      *
      * @param userId 用户 ID
-     * @param role   角色标识（如 "ADMIN"、"RECRUITER"、"APPLICANT"）
+     * @param role   角色标识（本机网页使用 "OWNER"）
      */
     public String generateAccessToken(Long userId, String role) {
         return buildToken(userId, role, TYPE_ACCESS, expiration);

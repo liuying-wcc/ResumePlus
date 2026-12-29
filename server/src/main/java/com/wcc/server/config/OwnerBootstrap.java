@@ -1,7 +1,6 @@
 package com.wcc.server.config;
 
 import com.wcc.pojo.entity.SysUser;
-import com.wcc.pojo.enums.UserTypeEnum;
 import com.wcc.server.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
@@ -22,17 +21,17 @@ public class OwnerBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        if (db.queryForObject("SELECT COUNT(*) FROM sys_user WHERE owner_slot=1 AND status=1 AND is_deleted=0 AND user_type=1", Integer.class) == 1)
+        if (db.queryForObject("SELECT COUNT(*) FROM sys_user WHERE owner_slot=1 AND status=1 AND is_deleted=0", Integer.class) == 1)
             return;
         if (db.queryForObject("SELECT COUNT(*) FROM sys_user", Integer.class) != 0)
-            throw new IllegalStateException("Existing installation: set sys_user.owner_slot=1 for one active, non-deleted account with user_type=1");
+            throw new IllegalStateException("Existing installation: set sys_user.owner_slot=1 for one active, non-deleted account");
         String name = System.getenv("RESUMEPLUS_OWNER_NAME");
         String password = System.getenv("RESUMEPLUS_OWNER_PASSWORD");
         if (name == null || name.isBlank() || name.length()>50 || password == null || password.isBlank()
                 || password.length()<8 || password.getBytes(StandardCharsets.UTF_8).length>72)
             throw new IllegalStateException("Set RESUMEPLUS_OWNER_NAME and RESUMEPLUS_OWNER_PASSWORD for first start");
         users.insert(SysUser.builder().userName(name.trim()).passWord(encoder.encode(password))
-                .userType(UserTypeEnum.JOB_SEEKER).ownerSlot(1).status((byte)1)
+                .ownerSlot(1).status((byte)1)
                 .createTime(LocalDateTime.now()).updateTime(LocalDateTime.now()).build());
     }
 }

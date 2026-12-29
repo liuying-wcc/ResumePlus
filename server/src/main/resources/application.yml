@@ -27,6 +27,12 @@ resumeplus:
 spring:
   profiles:
     active: dev
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  jackson:
+    time-zone: Asia/Shanghai
   data:
     redis:
       lettuce:

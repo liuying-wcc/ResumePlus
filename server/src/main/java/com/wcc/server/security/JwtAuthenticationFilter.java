@@ -37,7 +37,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final TokenBlacklistService tokenBlacklistService;
     private final ObjectMapper objectMapper;
-    private final com.wcc.server.service.CliCredentials cli;
     private final com.wcc.server.mapper.SysUserMapper users;
 
     @Override
@@ -50,18 +49,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // 只处理需要认证的路径（匹配 SecurityConfig 中非 permitAll 的路径）
         String token = extractTokenFromRequest(request);
 
-        if (request.getServletPath() != null && request.getServletPath().startsWith("/cli/")) {
-            Long owner = cli.owner(token);
-            if (owner != null) {
-                SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                        owner, null, List.of(new SimpleGrantedAuthority("CLI_READ"))));
-                UserContext.setUserId(owner);
-            }
-        } else if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
+        if (StringUtils.hasText(token) && jwtUtils.validateToken(token)) {
             try {
-                // 1. 拒绝 Refresh Token 充当 Access Token（typ=refresh 只能作为 /auth/refresh 的请求体凭证）
-                if (jwtUtils.isRefreshToken(token)) {
-                    log.warn("Refresh Token 被用于普通请求，已拒绝: refreshTokenId={}", jwtUtils.getTokenId(token));
+                // 仅明确 typ=access 的令牌可认证普通请求。
+                if (!JwtUtils.TYPE_ACCESS.equals(jwtUtils.getTokenType(token))) {
+                    log.warn("非 Access Token 被用于普通请求，已拒绝: tokenId={}", jwtUtils.getTokenId(token));
                     SecurityContextHolder.clearContext();
                 } else {
                     String accessTokenId = jwtUtils.getTokenId(token);

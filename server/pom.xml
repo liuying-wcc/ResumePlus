@@ -106,22 +106,14 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- 9. 图片验证码 -->
-        <dependency>
-            <groupId>com.github.penggle</groupId>
-            <artifactId>kaptcha</artifactId>
-        </dependency>
-
-        <!-- 10. PDF 导出（Playwright 无头浏览器渲染） -->
+        <!-- 9. PDF 导出（Playwright 无头浏览器渲染） -->
         <dependency>
             <groupId>com.microsoft.playwright</groupId>
             <artifactId>playwright</artifactId>
             <version>1.60.0</version>
         </dependency>
 
-        <!-- 11. WebSocket（消息实时推送） -->
-
-        <!-- 12. AOP（限流/审计日志切面） -->
+        <!-- 12. AOP（认证接口限流） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-aop</artifactId>

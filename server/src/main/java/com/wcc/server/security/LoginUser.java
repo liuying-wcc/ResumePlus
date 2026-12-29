@@ -1,6 +1,5 @@
 package com.wcc.server.security;
 
-import com.wcc.pojo.enums.UserTypeEnum;
 import lombok.Getter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.User;
@@ -17,13 +16,11 @@ public class LoginUser extends User {
 
     private final Long userId;
     private final String avatar;
-    private final UserTypeEnum userType;
 
     public LoginUser(Long userId, String username, String password, String avatar,
-                     UserTypeEnum userType, Collection<? extends GrantedAuthority> authorities) {
+                     Collection<? extends GrantedAuthority> authorities) {
         super(username, password, authorities);
         this.userId = userId;
         this.avatar = avatar;
-        this.userType = userType;
     }
 }

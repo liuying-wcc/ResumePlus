@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.wcc.pojo.enums.UserTypeEnum;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -38,19 +37,12 @@ public class SysUser implements Serializable {
     /** 手机号 */
     private String phone;
 
-    private UserTypeEnum userType;
-
     private byte status;
     private Integer ownerSlot;
 
     public boolean isLocalOwner() {
-        return Integer.valueOf(1).equals(ownerSlot) && status == 1 && isDeleted == 0
-                && userType == UserTypeEnum.JOB_SEEKER;
+        return Integer.valueOf(1).equals(ownerSlot) && status == 1 && isDeleted == 0;
     }
-
-    private Long createUser;
-
-    private Long updateUser;
 
     private LocalDateTime createTime;
 

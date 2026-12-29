@@ -24,11 +24,8 @@
     <properties>
         <java.version>17</java.version>
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
-        <hutool.version>5.8.26</hutool.version>
-        <fastjson2.version>2.0.48</fastjson2.version>
         <knife4j.version>4.5.0</knife4j.version>
         <lombok.version>1.18.30</lombok.version>
-        <kaptcha.version>2.3.2</kaptcha.version>
     </properties>
 
     <dependencyManagement>
@@ -38,20 +35,6 @@
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
                 <version>${mybatis-plus.version}</version>
-            </dependency>
-
-            <!-- Hutool 工具类 -->
-            <dependency>
-                <groupId>cn.hutool</groupId>
-                <artifactId>hutool-all</artifactId>
-                <version>${hutool.version}</version>
-            </dependency>
-
-            <!-- FastJSON2 (阿里JSON) -->
-            <dependency>
-                <groupId>com.alibaba.fastjson2</groupId>
-                <artifactId>fastjson2</artifactId>
-                <version>${fastjson2.version}</version>
             </dependency>
 
             <!-- Knife4j 接口文档 -->
@@ -71,11 +54,6 @@
                 <groupId>com.wcc</groupId>
                 <artifactId>pojo</artifactId>
                 <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.github.penggle</groupId>
-                <artifactId>kaptcha</artifactId>
-                <version>${kaptcha.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

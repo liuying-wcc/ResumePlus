@@ -6,10 +6,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
-import java.time.LocalDate;
 
 /**
- * 个人资料视图（个人中心页展示）
+ * 账号资料视图（仅保留用户标识、只读用户名与头像）
  */
 @Data
 @Builder
@@ -25,16 +24,4 @@ public class UserProfileVO implements Serializable {
 
     /** 头像 URL */
     private String avatar;
-
-    /** 用户类型（1=求职者, 2=招聘者, 3=管理员） */
-    private Integer userType;
-
-    /** 性别（0未知/1男/2女） */
-    private Integer gender;
-
-    /** 出生日期 */
-    private LocalDate birthDate;
-
-    /** 手机号 */
-    private String phone;
 }

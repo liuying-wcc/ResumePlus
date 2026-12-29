@@ -1,12 +1,11 @@
 package com.wcc.server.service.impl;
 
-import com.google.code.kaptcha.Producer;
+import com.wcc.common.context.UserContext;
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.LoginDTO;
 import com.wcc.pojo.dto.PasswordChangeDTO;
 import com.wcc.pojo.dto.RefreshTokenDTO;
-import com.wcc.pojo.dto.UserProfileUpdateDTO;
 import com.wcc.pojo.entity.SysUser;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
@@ -14,6 +13,7 @@ import com.wcc.pojo.vo.TokenVO;
 import com.wcc.pojo.vo.UserProfileVO;
 import com.wcc.server.config.properties.ResumePlusProperties;
 import com.wcc.server.mapper.SysUserMapper;
+import com.wcc.server.security.CaptchaImageRenderer;
 import com.wcc.server.security.JwtUtils;
 import com.wcc.server.security.LoginUser;
 import com.wcc.server.security.RefreshTokenSessionService;
@@ -25,25 +25,21 @@ import com.wcc.server.utils.RedisUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.util.StringUtils;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -53,7 +49,7 @@ import java.util.UUID;
 @Slf4j
 public class SysUserServiceImpl implements SysUserService {
 
-    private final Producer defaultKaptcha;
+    private final CaptchaImageRenderer captchaRenderer;
     private final RedisUtils redis;
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
@@ -72,31 +68,20 @@ public class SysUserServiceImpl implements SysUserService {
         if (oldCaptchaKey != null && !oldCaptchaKey.matches("[0-9a-f]{32}")) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "旧验证码 key 格式错误");
         }
-        try {
-            String captchaText = defaultKaptcha.createText();
-            BufferedImage captchaImage = defaultKaptcha.createImage(captchaText);
-
-            String captchaKey = UUID.randomUUID().toString().replace("-", "");
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            if (!ImageIO.write(captchaImage, "jpg", baos)) {
-                throw new IOException("JPEG encoder unavailable");
-            }
-            String base64Image = Base64.getEncoder().encodeToString(baos.toByteArray());
-            List<String> keys = oldCaptchaKey == null
-                    ? List.of(RedisKeys.captcha(captchaKey))
-                    : List.of(RedisKeys.captcha(captchaKey), RedisKeys.captcha(oldCaptchaKey));
-            Long result = redis.executeText(REPLACE_CAPTCHA, keys, captchaText,
-                    Long.toString(RedisPolicy.CAPTCHA_TTL.toMillis()));
-            if (!Long.valueOf(1).equals(result)) {
-                throw new IllegalStateException("Redis 未返回验证码替换结果");
-            }
-            return CaptchaVO.builder()
-                    .captchaKey(captchaKey)
-                    .captchaImage("data:image/jpeg;base64," + base64Image)
-                    .build();
-        } catch (IOException e) {
-            throw new BaseException(ErrorCode.SYSTEM_ERROR, "验证码生成失败");
+        CaptchaImageRenderer.CaptchaResult rendered = captchaRenderer.render();
+        String captchaKey = UUID.randomUUID().toString().replace("-", "");
+        List<String> keys = oldCaptchaKey == null
+                ? List.of(RedisKeys.captcha(captchaKey))
+                : List.of(RedisKeys.captcha(captchaKey), RedisKeys.captcha(oldCaptchaKey));
+        Long result = redis.executeText(REPLACE_CAPTCHA, keys, rendered.code(),
+                Long.toString(RedisPolicy.CAPTCHA_TTL.toMillis()));
+        if (!Long.valueOf(1).equals(result)) {
+            throw new IllegalStateException("Redis 未返回验证码替换结果");
         }
+        return CaptchaVO.builder()
+                .captchaKey(captchaKey)
+                .captchaImage(rendered.dataUri())
+                .build();
     }
 
     @Override
@@ -125,19 +110,18 @@ public class SysUserServiceImpl implements SysUserService {
                 .userId(userId)
                 .userName(loginUser.getUsername())
                 .avatar(loginUser.getAvatar())
-                .userType(loginUser.getUserType().getCode())
                 .build();
     }
 
     @Override
     public void changePassword(PasswordChangeDTO dto, String rawToken) {
         if (dto.getNewPassword() == null || dto.getNewPassword().length() < 8
-                || dto.getNewPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || dto.getNewPassword().getBytes(StandardCharsets.UTF_8).length > 72
                 || !dto.getNewPassword().equals(dto.getConfirmPassword())) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "新密码至少 8 位且不超过 72 字节，两次输入必须一致");
         }
 
-        Long userId = com.wcc.common.context.UserContext.getUserId();
+        Long userId = UserContext.getUserId();
         if (userId == null) {
             throw new BaseException(ErrorCode.UNAUTHENTICATED, "未登录");
         }
@@ -174,7 +158,7 @@ public class SysUserServiceImpl implements SysUserService {
         Long userId = jwtUtils.getUserIdFromToken(rawToken);
         String oldRefreshTokenId = jwtUtils.getTokenId(rawToken);
 
-        // 重查用户：角色变更/账号禁用最迟 7 天内生效（无需等 Refresh Token 自然过期）
+        // 刷新前重查唯一有效所有者，拒绝旧角色令牌。
         SysUser sysUser = sysUserMapper.selectById(userId);
         if (sysUser == null || !sysUser.isLocalOwner() || !"OWNER".equals(jwtUtils.getRoleFromToken(rawToken))) {
             throw new BaseException(ErrorCode.UNAUTHENTICATED, "账号不可用，请重新登录");
@@ -205,14 +189,10 @@ public class SysUserServiceImpl implements SysUserService {
         }
     }
 
-    /**
-     * 签发双 Token（Access 2h + Refresh 7d），并把 Refresh Token 会话写入 Redis
-     */
     private TokenVO issueTokenPair(Long userId, String role) {
         return refreshTokenSessions.create(userId, role);
     }
 
-    /** 踢掉该用户所有设备的 Refresh Token 会话。 */
     private void revokeAllSessions(Long userId) {
         refreshTokenSessions.revokeAll(userId);
         log.info("已踢掉用户所有会话: userId={}", userId);
@@ -228,35 +208,7 @@ public class SysUserServiceImpl implements SysUserService {
                 .userId(user.getId())
                 .userName(user.getUserName())
                 .avatar(user.getAvatar())
-                .userType(user.getUserType().getCode())
-                .gender(user.getGender())
-                .birthDate(user.getBirthDate())
-                .phone(user.getPhone())
                 .build();
-    }
-
-    @Override
-    public void updateProfile(Long userId, UserProfileUpdateDTO dto) {
-        SysUser user = sysUserMapper.selectById(userId);
-        if (user == null) {
-            throw new BaseException(ErrorCode.USER_NOT_FOUND, "用户不存在");
-        }
-        if (dto.getGender() != null && (dto.getGender() < 0 || dto.getGender() > 2)) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "性别取值不正确");
-        }
-        if (dto.getBirthDate() != null && dto.getBirthDate().isAfter(LocalDate.now())) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "出生日期不能晚于今天");
-        }
-        String phone = dto.getPhone();
-        if (phone != null && !phone.isBlank() && !phone.matches("^1\\d{10}$")) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "手机号格式不正确");
-        }
-        user.setGender(dto.getGender() == null ? 0 : dto.getGender());
-        user.setBirthDate(dto.getBirthDate());
-        user.setPhone((phone == null || phone.isBlank()) ? null : phone);
-        user.setUpdateTime(LocalDateTime.now());
-        sysUserMapper.updateById(user);
-        log.info("个人资料更新: userId={}", userId);
     }
 
     @Override
@@ -293,8 +245,6 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BaseException(ErrorCode.SYSTEM_ERROR, "头像上传失败，请重试");
         }
     }
-
-    // ==================== 内部方法 ====================
 
     private void validateCaptcha(String captchaKey, String captchaCode) {
         if (!StringUtils.hasText(captchaKey) || !StringUtils.hasText(captchaCode)) {

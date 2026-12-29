@@ -7,7 +7,6 @@ import com.wcc.pojo.dto.RefreshTokenDTO;
 import com.wcc.pojo.vo.CaptchaVO;
 import com.wcc.pojo.vo.LoginVO;
 import com.wcc.pojo.vo.TokenVO;
-import com.wcc.server.annotation.AuditLog;
 import com.wcc.server.annotation.RateLimit;
 import com.wcc.server.utils.RedisKeys;
 import com.wcc.server.utils.RedisPolicy;
@@ -47,7 +46,7 @@ public class AuthController {
      */
     @PostMapping("/login")
     @RateLimit(key = RedisKeys.LOGIN_RATE, limit = RedisPolicy.LOGIN_LIMIT, window = RedisPolicy.RATE_WINDOW_SECONDS)
-    @AuditLog("用户登录")
+
     public Result<LoginVO> login(@RequestBody LoginDTO dto) {
         return Result.ok(sysUserService.login(dto));
     }
@@ -75,7 +74,7 @@ public class AuthController {
      * 登出（拉黑当前 Access Token + 删除当前设备 Refresh Token 会话，幂等）
      */
     @PostMapping("/logout")
-    @AuditLog("用户登出")
+
     public Result<?> logout(@RequestBody(required = false) RefreshTokenDTO dto,
                             HttpServletRequest request) {
         sysUserService.logout(
