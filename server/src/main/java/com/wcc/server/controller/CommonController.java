@@ -1,10 +1,9 @@
 package com.wcc.server.controller;
 
 import com.wcc.common.result.Result;
-import com.wcc.pojo.vo.DictItemVO;
 import com.wcc.pojo.vo.TemplateDetailVO;
 import com.wcc.pojo.vo.TemplateVO;
-import com.wcc.server.service.SysDictionaryService;
+import com.wcc.server.service.CommonEnumService;
 import com.wcc.server.service.TemplateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 工作区共用只读接口
+ * 工作区共用只读接口（全部走 Redis 防穿透/防击穿缓存）
  */
 @RestController
 @RequestMapping("/common")
@@ -26,7 +25,7 @@ import java.util.Map;
 public class CommonController {
 
     private final TemplateService templateService;
-    private final SysDictionaryService sysDictionaryService;
+    private final CommonEnumService commonEnumService;
 
     /**
      * 公开模板列表（前端选模板用）
@@ -45,10 +44,10 @@ public class CommonController {
     }
 
     /**
-     * 数据字典（全部类型，按 type 分组；前端渲染下拉选项）
+     * 按需获取单个公共枚举列表（job-status / profile-categories / module-types / degrees / study-types）
      */
-    @GetMapping("/dicts")
-    public Result<Map<String, List<DictItemVO>>> listDicts() {
-        return Result.ok(sysDictionaryService.getAllDicts());
+    @GetMapping("/enums/{type}")
+    public Result<List<Map<String, Object>>> getEnumByType(@PathVariable String type) {
+        return Result.ok(commonEnumService.getByType(type));
     }
 }

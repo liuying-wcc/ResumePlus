@@ -37,10 +37,7 @@ public class Template implements Serializable {
 
     private LocalDateTime updateTime;
 
-    private Long createUser;
-
-    private Long updateUser;
-
+    @com.baomidou.mybatisplus.annotation.TableLogic
     private byte isDeleted;
 
 }

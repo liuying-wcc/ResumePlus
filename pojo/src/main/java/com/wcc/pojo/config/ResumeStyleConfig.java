@@ -13,11 +13,9 @@ import java.util.Map;
  * 存储 CSS 变量，前端注入预览容器实现一键换肤。
  */
 @Data
-@JsonIgnoreProperties({"skillStyle"})
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ResumeStyleConfig implements Serializable {
 
-    /** 配置合同版本；发生不兼容结构变更时才递增。 */
-    private Integer schemaVersion;
     private String templateKey;
     private String description;
     private String audience;

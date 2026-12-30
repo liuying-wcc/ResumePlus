@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 模板管理请求体（管理员）
+ * 模板管理请求体（个人设置）
  */
 @Data
 @Builder
