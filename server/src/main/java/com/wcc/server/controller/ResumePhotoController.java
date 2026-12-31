@@ -41,7 +41,7 @@ public class ResumePhotoController {
                 Files.createDirectories(dir);
                 String name = UUID.randomUUID() + ".png";
                 if (!ImageIO.write(image, "png", dir.resolve(name).toFile())) throw new java.io.IOException("图片保存失败");
-                // Immutable names preserve photos referenced by application snapshots.
+                // Immutable names keep existing resume photo references valid.
                 return Result.ok(Map.of("url", "/uploads/resume-photos/" + name));
             } finally { reader.dispose(); }
         } catch (BaseException e) { throw e; }

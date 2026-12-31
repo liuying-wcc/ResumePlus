@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * 简历内容模块 VO
+ * 正式简历内容模块 VO
  */
 @Data
 @Builder
@@ -16,12 +16,12 @@ import java.util.Map;
 @AllArgsConstructor
 public class ContentVO {
 
-    /** 模块类型（1:BASIC, 2:WORK, 3:EDU, 4:PROJECT, 5:SKILL） */
     private Long id;
 
+    /** 模块类型编码（对应 ModuleTypeEnum） */
     private Integer moduleType;
 
-    /** 模块内容（任意 JSON） */
+    /** 模块内容 JSON */
     private Map<String, Object> moduleData;
 
     /** 排序序号 */

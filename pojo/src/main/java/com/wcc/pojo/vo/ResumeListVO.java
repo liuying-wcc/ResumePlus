@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 public class ResumeListVO {
 
     private Long id;
+    private Long jobId;
 
     /** 简历名称 */
     private String title;

@@ -130,7 +130,6 @@ public record ResumePatch(List<Section> sections,List<String> deleted) {
                 row=JsonNodeFactory.instance.objectNode().put("id",id).put("moduleType",kind.getCode());
                 var data=row.putObject("moduleData");
                 if(LISTS.contains(kind)) data.putArray("items");
-                if(kind==ModuleTypeEnum.BASIC) data.put("contentSchemaVersion",2);
             }
             update(kind,(ObjectNode)row.get("moduleData"),section);
             if(kind==ModuleTypeEnum.BASIC) result.insert(0,row);

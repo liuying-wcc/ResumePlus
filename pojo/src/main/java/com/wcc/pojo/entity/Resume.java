@@ -1,11 +1,9 @@
 package com.wcc.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
-import com.wcc.pojo.config.CustomStyleConfig;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -24,12 +22,11 @@ public class Resume implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    private Long jobId;
+
     private Long userId;
 
     private String title;
-
-    @TableField(typeHandler = JacksonTypeHandler.class)
-    private CustomStyleConfig customStyleJson;
 
     private String language;
 
@@ -39,15 +36,6 @@ public class Resume implements Serializable {
 
     private String industry;
 
-
-    private String highestEdu;
-
-    private String collegeName;
-
-    private Integer workYears;
-
-    private String currentTitle;
-
     private Long templateId;
 
     private byte isTop;
@@ -56,10 +44,6 @@ public class Resume implements Serializable {
 
     private LocalDateTime updateTime;
 
-    private Long createUser;
-
-    private Long updateUser;
-
+    @TableLogic
     private byte isDeleted;
-
 }

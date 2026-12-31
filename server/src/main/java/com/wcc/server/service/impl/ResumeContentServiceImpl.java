@@ -2,135 +2,309 @@ package com.wcc.server.service.impl;
 
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
-import com.wcc.pojo.entity.*;
+import com.wcc.pojo.entity.ProfileItem;
+import com.wcc.pojo.entity.Resume;
+import com.wcc.pojo.entity.ResumeContent;
+import com.wcc.pojo.entity.Template;
 import com.wcc.pojo.enums.ModuleTypeEnum;
+import com.wcc.pojo.enums.ProfileCategoryEnum;
 import com.wcc.pojo.vo.ContentVO;
-import com.wcc.server.repository.*;
+import com.wcc.server.repository.ProfileItemRepository;
+import com.wcc.server.repository.ResumeContentRepository;
+import com.wcc.server.repository.ResumeRepository;
+import com.wcc.server.repository.TemplateRepository;
 import com.wcc.server.service.ResumeContentService;
+import com.wcc.server.service.ResumeReadService;
+import com.wcc.server.utils.ModuleDocuments;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.time.LocalDateTime;
-import java.util.*;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 正式简历内容模块服务（路线 B 九大标准模块 + CUSTOM）。
+ * 新建简历一次性从基础简历 profile_item(info) 带入个人信息，后续两端彻底独立、不反向回写；
+ * 九大内置标准模块禁止删除，仅允许增删自定义模块 CUSTOM。
+ */
 @Service
 @RequiredArgsConstructor
 public class ResumeContentServiceImpl implements ResumeContentService {
-    private final com.wcc.server.service.ResumeReadService readGuard;
+
+    private final ResumeReadService readGuard;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
-    private Resume owned(Long id, Long user) {
-        Resume r = resumeRepository.lambdaQuery().eq(Resume::getId,id).eq(Resume::getIsDeleted,0).last("FOR UPDATE").one();
-        if (r == null || !Objects.equals(r.getUserId(),user)) throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
-        return r;
+    private final ProfileItemRepository profileItemRepository;
+
+    private Resume owned(Long id, Long userId) {
+        Resume resume = resumeRepository.lambdaQuery()
+                .eq(Resume::getId, id)
+                .eq(Resume::getIsDeleted, 0)
+                .last("FOR UPDATE")
+                .one();
+        if (resume == null || !Objects.equals(resume.getUserId(), userId)) {
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
+        }
+        return resume;
     }
-    private List<ResumeContent> rows(Long id) {
-        return resumeContentRepository.lambdaQuery().eq(ResumeContent::getResumeId,id).eq(ResumeContent::getIsDeleted,0)
-            .orderByAsc(ResumeContent::getSortOrder).orderByAsc(ResumeContent::getId).list();
+
+    private List<ResumeContent> activeRows(Long resumeId) {
+        return resumeContentRepository.lambdaQuery()
+                .eq(ResumeContent::getResumeId, resumeId)
+                .eq(ResumeContent::getIsDeleted, 0)
+                .orderByAsc(ResumeContent::getSortOrder)
+                .orderByAsc(ResumeContent::getId)
+                .list();
     }
-    private ResumeContent record(Long resumeId, Long id) {
-        ResumeContent c = resumeContentRepository.getById(id);
-        if (c == null || c.getIsDeleted()!=0 || !Objects.equals(c.getResumeId(),resumeId)) throw new BaseException(ErrorCode.NOT_FOUND, "模块不存在");
-        return c;
+
+    private ResumeContent ownedRecord(Long resumeId, Long contentId) {
+        ResumeContent content = resumeContentRepository.getById(contentId);
+        if (content == null || content.getIsDeleted() != 0 || !Objects.equals(content.getResumeId(), resumeId)) {
+            throw new BaseException(ErrorCode.NOT_FOUND, "模块不存在");
+        }
+        return content;
     }
-    private void touch(Resume r) {
-        r.setUpdateTime(LocalDateTime.now()); r.setLastCompileTime(r.getUpdateTime()); r.setUpdateUser(r.getUserId()); resumeRepository.updateById(r);
+
+    private void touch(Resume resume) {
+        LocalDateTime now = LocalDateTime.now();
+        resume.setUpdateTime(now);
+        resume.setLastCompileTime(now);
+        resumeRepository.updateById(resume);
     }
-    private Map<String,Object> custom(Map<String,Object> data) {
-        if (data == null || !(data.get("title") instanceof String title) || title.trim().isEmpty())
+
+    private Map<String, Object> sanitizeCustom(Map<String, Object> data) {
+        ModuleDocuments.validate(ModuleTypeEnum.CUSTOM, data);
+        if (data == null || !(data.get("title") instanceof String title) || title.trim().isEmpty()) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块名称不能为空");
-        if (!(data.getOrDefault("content", "") instanceof String)) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块内容格式错误");
-        return new HashMap<>(Map.of("title",title.trim(),"content",data.getOrDefault("content","")));
+        }
+        String cleanTitle = title.trim();
+        if (cleanTitle.length() > 50) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块名称不能超过 50 个字符");
+        }
+        Object rawContent = data.getOrDefault("content", "");
+        if (!(rawContent instanceof String contentStr)) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块内容格式错误");
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        sanitized.put("title", cleanTitle);
+        sanitized.put("content", contentStr);
+        return sanitized;
     }
-    private ContentVO vo(ResumeContent c) { return ContentVO.builder().id(c.getId()).moduleType(c.getModuleType().getCode()).moduleData(c.getModuleData()).sortOrder(c.getSortOrder()).build(); }
-    @Override @Transactional
-    public ContentVO createModule(Long id, Long user, Integer code, Map<String,Object> data) {
-        readGuard.writable(id,user);
-        Resume r=owned(id,user); List<ResumeContent> all=rows(id);
-        int order=all.stream().map(ResumeContent::getSortOrder).filter(Objects::nonNull).max(Integer::compareTo).orElse(0)+10;
-        var kind=Arrays.stream(ModuleTypeEnum.values()).filter(type->type.getCode().equals(code==null?6:code))
-                .findFirst().orElseThrow(()->new BaseException(ErrorCode.INVALID_ARGUMENT));
-        if(kind==ModuleTypeEnum.BASIC || (kind!=ModuleTypeEnum.CUSTOM && all.stream().anyMatch(x->x.getModuleType()==kind)))
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT,"模块已存在");
-        Map<String,Object> initial=kind==ModuleTypeEnum.CUSTOM ? custom(data)
-                : kind==ModuleTypeEnum.HONORS ? Map.of("content","") : Map.of("items",List.of());
-        ResumeContent c=ResumeContent.builder().resumeId(id).moduleType(kind).moduleData(initial).sortOrder(order).isDeleted((byte)0).build();
-        resumeContentRepository.save(c); touch(r); return vo(c);
+
+    private ContentVO toVo(ResumeContent content) {
+        return ContentVO.builder()
+                .id(content.getId())
+                .moduleType(content.getModuleType().getCode())
+                .moduleData(content.getModuleData())
+                .sortOrder(content.getSortOrder())
+                .build();
     }
-    @Override @Transactional
-    public void updateModule(Long id, Long user, Long contentId, Map<String,Object> data) {
-        readGuard.writable(id,user);
-        Resume r=owned(id,user); ResumeContent c=record(id,contentId);
-        if(data==null) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "模块内容不能为空");
-        c.setModuleData(c.getModuleType()==ModuleTypeEnum.CUSTOM ? custom(data) : new HashMap<>(data));
-        resumeContentRepository.updateById(c); touch(r);
+
+    private ModuleTypeEnum resolveModuleType(Integer code) {
+        int resolved = code == null ? ModuleTypeEnum.CUSTOM.getCode() : code;
+        return Arrays.stream(ModuleTypeEnum.values())
+                .filter(type -> type.getCode().equals(resolved))
+                .findFirst()
+                .orElseThrow(() -> new BaseException(ErrorCode.INVALID_ARGUMENT, "不支持的模块类型"));
     }
-    @Override @Transactional
-    public void deleteModule(Long id, Long user, Long contentId) {
-        readGuard.writable(id,user);
-        Resume r=owned(id,user); ResumeContent c=record(id,contentId);
-        if(c.getModuleType()==ModuleTypeEnum.BASIC) throw new BaseException(ErrorCode.INVALID_ARGUMENT, "基本信息承载简历配置，请使用隐藏功能");
-        c.setIsDeleted((byte)1); resumeContentRepository.updateById(c); touch(r);
+
+    @Override
+    @Transactional
+    public ContentVO createModule(Long id, Long userId, Integer code, Map<String, Object> data) {
+        readGuard.writable(id, userId);
+        Resume resume = owned(id, userId);
+        List<ResumeContent> existing = activeRows(id);
+        ModuleTypeEnum kind = resolveModuleType(code);
+
+        if (kind == ModuleTypeEnum.BASIC
+                || (kind != ModuleTypeEnum.CUSTOM && existing.stream().anyMatch(x -> x.getModuleType() == kind))) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "该内置模块已存在");
+        }
+
+        int nextOrder = existing.stream()
+                .map(ResumeContent::getSortOrder)
+                .filter(Objects::nonNull)
+                .max(Integer::compareTo)
+                .orElse(0) + 10;
+
+        Map<String, Object> initial = kind == ModuleTypeEnum.CUSTOM
+                ? sanitizeCustom(data)
+                : new LinkedHashMap<>(Map.of("items", List.of()));
+
+        ResumeContent created = ResumeContent.builder()
+                .resumeId(id)
+                .moduleType(kind)
+                .moduleData(initial)
+                .sortOrder(nextOrder)
+                .isDeleted((byte) 0)
+                .build();
+        resumeContentRepository.save(created);
+        touch(resume);
+        return toVo(created);
     }
-    @Override @Transactional
-    public void reorder(Long id, Long user, List<Long> ids) {
-        readGuard.writable(id,user);
-        Resume r=owned(id,user); List<ResumeContent> all=rows(id).stream().filter(c->c.getModuleType()!=ModuleTypeEnum.BASIC).toList();
-        Set<Long> expected=new HashSet<>(); all.forEach(c->expected.add(c.getId()));
-        if(ids==null || ids.size()!=expected.size() || new HashSet<>(ids).size()!=ids.size() || !expected.equals(new HashSet<>(ids)))
+
+    @Override
+    @Transactional
+    public void updateModule(Long id, Long userId, Long contentId, Map<String, Object> data) {
+        // TODO(Batch 6): 接入经确认的跨窗口保存并发版本基线
+        readGuard.writable(id, userId);
+        Resume resume = owned(id, userId);
+        ResumeContent content = ownedRecord(id, contentId);
+        ModuleDocuments.validate(content.getModuleType(), data);
+
+        Map<String, Object> nextData = content.getModuleType() == ModuleTypeEnum.CUSTOM
+                ? sanitizeCustom(data)
+                : new LinkedHashMap<>(data);
+        content.setModuleData(nextData);
+        resumeContentRepository.updateById(content);
+        touch(resume);
+    }
+
+    @Override
+    @Transactional
+    public void deleteModule(Long id, Long userId, Long contentId) {
+        readGuard.writable(id, userId);
+        Resume resume = owned(id, userId);
+        ResumeContent content = ownedRecord(id, contentId);
+        if (content.getModuleType() != ModuleTypeEnum.CUSTOM) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "内置标准模块不可删除；内容为空时不会在简历中显示");
+        }
+        content.setIsDeleted((byte) 1);
+        resumeContentRepository.updateById(content);
+        touch(resume);
+    }
+
+    @Override
+    @Transactional
+    public void reorder(Long id, Long userId, List<Long> ids) {
+        readGuard.writable(id, userId);
+        Resume resume = owned(id, userId);
+        List<ResumeContent> movable = activeRows(id).stream()
+                .filter(c -> c.getModuleType() != ModuleTypeEnum.BASIC)
+                .toList();
+        Set<Long> expected = new HashSet<>();
+        movable.forEach(c -> expected.add(c.getId()));
+        if (ids == null || ids.size() != expected.size()
+                || new HashSet<>(ids).size() != ids.size()
+                || !expected.equals(new HashSet<>(ids))) {
             throw new BaseException(ErrorCode.CONFLICT, "模块列表已变化，请刷新后重试");
-        Map<Long,ResumeContent> byId=new HashMap<>(); all.forEach(c->byId.put(c.getId(),c));
-        for(int i=0;i<ids.size();i++){ ResumeContent c=byId.get(ids.get(i)); c.setSortOrder((i+1)*10); resumeContentRepository.updateById(c); }
-        touch(r);
+        }
+        Map<Long, ResumeContent> byId = new HashMap<>();
+        movable.forEach(c -> byId.put(c.getId(), c));
+        for (int i = 0; i < ids.size(); i++) {
+            ResumeContent target = byId.get(ids.get(i));
+            target.setSortOrder((i + 1) * 10);
+            resumeContentRepository.updateById(target);
+        }
+        touch(resume);
     }
-    /** Idempotent migration, serialized by the owning resume row lock. */
-    @Override @Transactional
-    @SuppressWarnings("unchecked")
-    public void initialize(Long id, Long user) {
-        Resume r=owned(id,user);
-        if (readGuard.busy(id,user)) return;
-        List<ResumeContent> all=new ArrayList<>(rows(id));
-        ResumeContent basic=all.stream().filter(c->c.getModuleType()==ModuleTypeEnum.BASIC).findFirst().orElse(null);
-        Map<String,Object> presentation=basic!=null && basic.getModuleData()!=null && basic.getModuleData().get("presentation") instanceof Map<?,?> m ? new HashMap<>((Map<String,Object>)m) : new HashMap<>();
-        Template template=r.getTemplateId()==null?null:templateRepository.getById(r.getTemplateId());
-        List<Integer> defaults=template!=null && template.getConfigJson()!=null && template.getConfigJson().getSectionOrder()!=null ? template.getConfigJson().getSectionOrder() : List.of(2,4,3,5,6,8);
-        List<Integer> types=new ArrayList<>();
-        Object legacy=presentation.remove("sectionOrder");
-        for(Object t:legacy instanceof List<?> list?list:defaults) if(t instanceof Number n && List.of(2,3,4,5,6,8).contains(n.intValue()) && !types.contains(n.intValue())) types.add(n.intValue());
-        for(int t:defaults) if(!types.contains(t) && t!=1) types.add(t);
-        for(int t:List.of(2,3,4,5,6,8)) if(!types.contains(t)) types.add(t);
-        boolean legacyFormat=basic==null || basic.getModuleData()==null || !(basic.getModuleData().get("contentSchemaVersion") instanceof Number version) || version.intValue()!=2;
-        boolean changed=legacy!=null || legacyFormat;
-        for(ModuleTypeEnum type:ModuleTypeEnum.values()) {
-            if(!legacyFormat || type==ModuleTypeEnum.CUSTOM || all.stream().anyMatch(c->c.getModuleType()==type)) continue;
-            Map<String,Object> data=new HashMap<>();
-            if(type==ModuleTypeEnum.BASIC) data.put("intent",Map.of("status","","city","","position","","salary",""));
-            else if(type==ModuleTypeEnum.HONORS) {
-                Object honors=all.stream().filter(c->c.getModuleType()==ModuleTypeEnum.EDU).map(ResumeContent::getModuleData).filter(Objects::nonNull).map(m->m.get("honors")).filter(Objects::nonNull).findFirst().orElse("");
-                data.put("content",honors);
-            } else data.put("items",new ArrayList<>());
-            ResumeContent c=ResumeContent.builder().resumeId(id).moduleType(type).moduleData(data).sortOrder(type==ModuleTypeEnum.BASIC?0:(types.indexOf(type.getCode())+1)*10).isDeleted((byte)0).build();
-            resumeContentRepository.save(c); all.add(c); changed=true;
+
+    /**
+     * 仅供新建简历事务初始化：
+     * 1) 从基础简历 profile_item(info) 一次性复制姓名、城市、电话、邮箱至 BASIC（缺失留空）；
+     * 2) 按模板 sectionOrder 顺序（兜底 ModuleTypeEnum.contentModuleCodes）创建其余 8 个标准空模块。
+     */
+    @Override
+    @Transactional
+    public void initialize(Long id, Long userId) {
+        Resume resume = owned(id, userId);
+        if (!activeRows(id).isEmpty()) {
+            return;
         }
-        List<ResumeContent> expanded=new ArrayList<>();
-        for(ResumeContent c:all) {
-            if(c.getModuleType()==ModuleTypeEnum.CUSTOM && c.getModuleData()!=null && c.getModuleData().get("items") instanceof List<?> items) {
-                for(Object value:items) if(value instanceof Map<?,?> item) {
-                    Map<String,Object> data=new HashMap<>(); data.put("title",Objects.toString(item.get("title"),"")); data.put("content",Objects.toString(item.get("content"),""));
-                    ResumeContent part=ResumeContent.builder().resumeId(id).moduleType(ModuleTypeEnum.CUSTOM).moduleData(data).sortOrder(c.getSortOrder()).isDeleted((byte)0).build();
-                    resumeContentRepository.save(part); expanded.add(part);
-                }
-                c.setIsDeleted((byte)1); resumeContentRepository.updateById(c); changed=true;
-            } else expanded.add(c);
+
+        Map<String, Object> basicData = buildInitialBasicData(userId);
+        resumeContentRepository.save(ResumeContent.builder()
+                .resumeId(id)
+                .moduleType(ModuleTypeEnum.BASIC)
+                .moduleData(basicData)
+                .sortOrder(0)
+                .isDeleted((byte) 0)
+                .build());
+
+        Template template = resume.getTemplateId() == null
+                ? null
+                : templateRepository.getById(resume.getTemplateId());
+        List<ModuleTypeEnum> orderedStandardModules = resolveStandardContentOrder(template);
+
+        for (int i = 0; i < orderedStandardModules.size(); i++) {
+            ModuleTypeEnum type = orderedStandardModules.get(i);
+            resumeContentRepository.save(ResumeContent.builder()
+                    .resumeId(id)
+                    .moduleType(type)
+                    .moduleData(new LinkedHashMap<>(Map.of("items", List.of())))
+                    .sortOrder((i + 1) * 10)
+                    .isDeleted((byte) 0)
+                    .build());
         }
-        if(changed) {
-            expanded.sort(legacy!=null || legacyFormat ? Comparator.comparingInt(c->c.getModuleType()==ModuleTypeEnum.BASIC?-1:types.indexOf(c.getModuleType().getCode())) : Comparator.comparing(ResumeContent::getSortOrder,Comparator.nullsLast(Integer::compareTo)));
-            int order=0;
-            for(ResumeContent c:expanded){ c.setSortOrder(c.getModuleType()==ModuleTypeEnum.BASIC?0:(order+=10));
-                if(c.getModuleType()==ModuleTypeEnum.BASIC && c.getModuleData()!=null){ Map<String,Object> data=new HashMap<>(c.getModuleData()); data.put("presentation",presentation); data.put("contentSchemaVersion",2); c.setModuleData(data); }
-                resumeContentRepository.updateById(c);
+    }
+
+    private Map<String, Object> buildInitialBasicData(Long userId) {
+        ProfileItem infoItem = profileItemRepository.lambdaQuery()
+                .eq(ProfileItem::getUserId, userId)
+                .eq(ProfileItem::getItemType, ProfileCategoryEnum.INFO.getKey())
+                .orderByAsc(ProfileItem::getId)
+                .last("LIMIT 1")
+                .one();
+        Map<String, Object> src = infoItem != null && infoItem.getItemData() != null
+                ? infoItem.getItemData()
+                : Map.of();
+
+        Map<String, Object> intent = new LinkedHashMap<>();
+        intent.put("status", "");
+        intent.put("city", "");
+        intent.put("position", "");
+        intent.put("salary", "");
+
+        Map<String, Object> basic = new LinkedHashMap<>();
+        basic.put("name", readString(src, "name"));
+        basic.put("city", readString(src, "city"));
+        basic.put("phone", readString(src, "phone"));
+        basic.put("email", readString(src, "email"));
+        basic.put("photoUrl", "");
+        basic.put("headerHidden", false);
+        basic.put("intent", intent);
+        basic.put("presentation", new LinkedHashMap<>());
+        return basic;
+    }
+
+    private String readString(Map<String, Object> map, String key) {
+        Object val = map.get(key);
+        return val instanceof String s ? s.trim() : "";
+    }
+
+    private List<ModuleTypeEnum> resolveStandardContentOrder(Template template) {
+        Map<Integer, ModuleTypeEnum> standardByCode = new LinkedHashMap<>();
+        for (Integer code : ModuleTypeEnum.contentModuleCodes()) {
+            ModuleTypeEnum type = resolveModuleType(code);
+            if (type != ModuleTypeEnum.CUSTOM) {
+                standardByCode.put(code, type);
             }
         }
+
+        LinkedHashSet<ModuleTypeEnum> ordered = new LinkedHashSet<>();
+        List<Integer> templateOrder = template != null
+                && template.getConfigJson() != null
+                && template.getConfigJson().getSectionOrder() != null
+                ? template.getConfigJson().getSectionOrder()
+                : List.of();
+        for (Integer code : templateOrder) {
+            ModuleTypeEnum type = standardByCode.get(code);
+            if (type != null) {
+                ordered.add(type);
+            }
+        }
+        ordered.addAll(standardByCode.values());
+        return new ArrayList<>(ordered);
     }
 }

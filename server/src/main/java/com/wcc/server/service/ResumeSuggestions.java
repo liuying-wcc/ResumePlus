@@ -1,7 +1,6 @@
 package com.wcc.server.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -23,7 +22,6 @@ public class ResumeSuggestions {
     private final JdbcTemplate db;
     private final ResumeReadService reads;
     private final ResumeConversations links;
-    private final ResumeContentService content;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Transactional
@@ -34,6 +32,7 @@ public class ResumeSuggestions {
         var original = reads.document(q.resumeId());
         var edited = original.deepCopy();
         patch.apply(edited);
+        // TODO: 采纳保护完成前，为后续比较设计原模块/顺序基线；当前仅暂存建议，不写正式稿。
         var changes = ResumeChange.diff(original,edited);
         db.update("DELETE FROM resume_ai_suggestion WHERE request_id=?",q.requestId());
         if (changes.isEmpty()) return Map.of("unchanged",true);
@@ -161,54 +160,16 @@ public class ResumeSuggestions {
     public void resolve(Long uid, Long rid, Long cid, Long id, boolean apply) {
         reads.writable(rid,uid);
         var card=find(current(uid,rid,cid),id.toString());
-        links.prune(cid);
         if (apply) applyCard(uid,rid,card);
+        links.prune(cid);
         if (db.update("DELETE FROM resume_ai_suggestion WHERE id=? AND user_id=? AND resume_id=? AND conversation_id=?",
                 id,uid,rid,cid)!=1)
             throw new BaseException(ErrorCode.CONFLICT);
     }
 
-    private static Map<String,Object> fields(JsonNode data) {
-        return JSON.convertValue(data,new TypeReference<>() {});
-    }
-
     void applyCard(Long uid, Long rid, ObjectNode card) {
-        var rows=new LinkedHashMap<Long,JsonNode>();
-        for (var row:reads.document(rid).path("content")) rows.put(row.path("id").asLong(),row);
-        int type=card.path("moduleType").asInt();
-        long target=card.path("contentId").asLong();
-        var ids=new ArrayList<Long>();
-        rows.forEach((id,row) -> { if(row.path("moduleType").asInt()!=1) ids.add(id); });
-        if (target!=0 && (!rows.containsKey(target) || rows.get(target).path("moduleType").asInt()!=type))
-            throw new BaseException(ErrorCode.CONFLICT,"目标模块已删除");
-        switch(card.path("operation").asText()) {
-            case "UPDATE" -> {
-                var data=fields(card.path("moduleData"));
-                if (type==1) {
-                    var basic=fields(rows.get(target).path("moduleData"));
-                    basic.putAll(data);
-                    data=basic;
-                }
-                content.updateModule(rid,uid,target,data);
-            }
-            case "ADD" -> {
-                var data=fields(card.path("moduleData"));
-                long added=content.createModule(rid,uid,type,data).getId();
-                if(type!=6) content.updateModule(rid,uid,added,data);
-                ids.add(Math.min(ids.size(),card.path("position").asInt()),added);
-                content.reorder(rid,uid,ids);
-            }
-            case "DELETE" -> content.deleteModule(rid,uid,target);
-            case "REORDER" -> {
-                var order=new ArrayList<Long>();
-                for(var item:card.path("order")) order.add(item.asLong());
-                if(!ids.containsAll(order)) throw new BaseException(ErrorCode.CONFLICT,"模块列表已变化");
-                var positions=new HashSet<>(order);
-                var next=order.iterator();
-                ids.replaceAll(item -> positions.contains(item) ? next.next() : item);
-                content.reorder(rid,uid,ids);
-            }
-            default -> throw new BaseException(ErrorCode.INVALID_ARGUMENT);
-        }
+        // TODO: 记录生成时的模块/顺序基线，并在锁定正式稿后逐项比较；过期返回 409。
+        // 持久化合同需另行确认。在此之前禁止采纳，保留读取、对话和忽略，不修改正文或删除建议。
+        throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "建议采纳暂不可用，过期保护尚未完成");
     }
 }

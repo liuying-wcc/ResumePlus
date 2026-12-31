@@ -29,13 +29,12 @@ import java.util.Map;
 /**
  * 简历导出服务实现（复用前端 ResumeRender，由 Playwright 打印 A4 PDF）
  * <p>
- * 前置条件：由管理员提前安装 Chromium 无头浏览器，业务请求禁止自动下载。
+ * 前置条件：预先安装 Chromium 无头浏览器，业务请求禁止自动下载。
  */
 @Service
 @Slf4j
 public class ResumeExportServiceImpl implements ResumeExportService {
 
-    private final com.wcc.server.service.ResumeContentService contentService;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
@@ -43,14 +42,13 @@ public class ResumeExportServiceImpl implements ResumeExportService {
 
     private final ResumePlusProperties resumePlusProperties;
 
-    public ResumeExportServiceImpl(com.wcc.server.service.ResumeContentService contentService, ResumeRepository resumeRepository,
+    public ResumeExportServiceImpl(ResumeRepository resumeRepository,
                                    ResumeContentRepository resumeContentRepository,
                                    TemplateRepository templateRepository,
                                    ObjectMapper objectMapper,
                                    ResumePlusProperties resumePlusProperties) {
         Assert.notNull(resumePlusProperties.getExport().getPrintPageUrl(),
                 "resumeplus.export.print-page-url must be configured");
-        this.contentService = contentService;
         this.resumeRepository = resumeRepository;
         this.resumeContentRepository = resumeContentRepository;
         this.templateRepository = templateRepository;
@@ -66,7 +64,6 @@ public class ResumeExportServiceImpl implements ResumeExportService {
             throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
 
-        contentService.initialize(resumeId,userId);
 
         // 2. 查模板
         Template template = resume.getTemplateId() == null
@@ -74,8 +71,10 @@ public class ResumeExportServiceImpl implements ResumeExportService {
 
         // 3. 查内容模块
         List<ResumeContent> contents = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, resumeId).eq(ResumeContent::getIsDeleted, 0)
+                .eq(ResumeContent::getResumeId, resumeId)
+                .eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
+                .orderByAsc(ResumeContent::getId)
                 .list();
 
         // 4. 只组装数据，布局和富文本展示统一复用前端 ResumeRender。
@@ -100,7 +99,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                         new BrowserType.LaunchOptions().setHeadless(true));
             } catch (PlaywrightException e) {
                 log.error("PDF 导出服务不可用：Chromium 浏览器未安装或无法启动", e);
-                throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 导出服务不可用：Chromium 浏览器未安装或无法启动，请联系管理员");
+                throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 导出服务不可用：Chromium 浏览器未安装或无法启动，请检查本机环境");
             }
             try (Browser browser = chromium) {
                 Page page = browser.newPage();
@@ -109,7 +108,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
                 page.emulateMedia(new Page.EmulateMediaOptions().setMedia(Media.PRINT));
                 var response = page.navigate(resumePlusProperties.getExport().getPrintPageUrl());
                 if (response == null || !response.ok()) {
-                    throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 打印页面不可用，请联系管理员检查前端部署");
+                    throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "PDF 打印页面不可用，请检查前端部署");
                 }
                 page.waitForFunction("() => typeof window.__renderResume === 'function'");
                 // 先用 Jackson 序列化为 JSON 字符串再由浏览器 JSON.parse：
@@ -129,7 +128,7 @@ public class ResumeExportServiceImpl implements ResumeExportService {
             throw e;
         } catch (Exception e) {
             log.error("PDF 导出失败", e);
-            throw new BaseException(ErrorCode.SYSTEM_ERROR, "PDF 导出失败，请联系管理员检查 PDF 渲染服务");
+            throw new BaseException(ErrorCode.SYSTEM_ERROR, "PDF 导出失败，请检查 PDF 渲染服务");
         }
     }
 

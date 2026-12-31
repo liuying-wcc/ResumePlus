@@ -19,12 +19,14 @@ public class ResumeDetailVO {
 
     private Long id;
 
+    private Long jobId;
+
     private Long userId;
 
     /** 简历名称 */
     private String title;
 
-    /** 语言 */
+    /** 语言（zh-CN / en-US） */
     private String language;
 
     /** 最后编辑时间 */
@@ -36,18 +38,6 @@ public class ResumeDetailVO {
     /** 行业分类 */
     private String industry;
 
-    /** 最高学历 */
-    private String highestEdu;
-
-    /** 毕业院校 */
-    private String collegeName;
-
-    /** 工作年限 */
-    private Integer workYears;
-
-    /** 当前职位名称 */
-    private String currentTitle;
-
     /** 模板 ID */
     private Long templateId;
 
@@ -58,6 +48,6 @@ public class ResumeDetailVO {
 
     private LocalDateTime updateTime;
 
-    /** 内容模块列表（按 sortOrder 升序） */
+    /** 内容模块列表（按 sortOrder, id 升序） */
     private List<ContentVO> content;
 }

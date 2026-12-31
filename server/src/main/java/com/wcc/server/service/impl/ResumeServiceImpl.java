@@ -2,6 +2,8 @@ package com.wcc.server.service.impl;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.ResumeCreateDTO;
@@ -16,75 +18,115 @@ import com.wcc.pojo.vo.ResumeListVO;
 import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.repository.TemplateRepository;
+import com.wcc.server.service.JobService;
+import com.wcc.server.service.ResumeContentService;
+import com.wcc.server.service.ResumeConversations;
+import com.wcc.server.service.ResumeReadService;
 import com.wcc.server.service.ResumeService;
+import com.wcc.server.service.WriteIdempotencyService;
+import com.wcc.server.utils.ModuleDocuments;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class ResumeServiceImpl implements ResumeService {
-    private final com.wcc.server.service.ResumeReadService readGuard;
-    private final com.wcc.server.service.ResumeConversations conversations;
 
-    private final com.wcc.server.service.ResumeContentService contentService;
+    private static final String COPY_SUFFIX = "（副本）";
+    private static final Set<String> SUPPORTED_LANGUAGES = Set.of("zh-CN", "en-US");
+    private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
+
+    private final ResumeReadService readGuard;
+    private final ResumeConversations conversations;
+    private final ResumeContentService contentService;
+    private final JobService jobService;
+    private final WriteIdempotencyService idempotency;
     private final ResumeRepository resumeRepository;
     private final ResumeContentRepository resumeContentRepository;
     private final TemplateRepository templateRepository;
-
-    private static final String COPY_SUFFIX = "（副本）";
+    private final ObjectMapper objectMapper;
 
     @Override
     @Transactional
-    public Long createResume(Long userId, ResumeCreateDTO dto) {
-        if (dto.getTitle() == null || dto.getTitle().isBlank()) {
-            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "简历标题不能为空");
+    public Long createResume(Long userId, ResumeCreateDTO dto, Long queryJobId, String idempotencyKey) {
+        if (dto == null) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请填写简历信息");
+        }
+        Long targetJobId = resolveJobId(queryJobId, dto.getJobId());
+        String title = dto.getTitle() == null ? "" : dto.getTitle().trim();
+        if (title.isEmpty() || title.length() > 100) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "简历名称须为 1 至 100 个字符");
         }
         if (dto.getTemplateId() == null) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "请选择简历模板");
         }
-        Template template = templateRepository.getById(dto.getTemplateId());
-        if (template == null || template.getIsDeleted() != 0) {
-            throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
-        }
 
-        LocalDateTime now = LocalDateTime.now();
-        Resume resume = Resume.builder()
-                .userId(userId)
-                .title(dto.getTitle())
-                .templateId(dto.getTemplateId())
-                .targetJob(dto.getTargetJob())
-                .industry(dto.getIndustry())
-                .language(template.getConfigJson() != null && template.getConfigJson().getOptions() != null && "en".equals(template.getConfigJson().getOptions().get("labelLanguage")) ? "en-US" : "zh-CN")
-                .lastCompileTime(now)
-                .createTime(now)
-                .updateTime(now)
-                .createUser(userId)
-                .updateUser(userId)
-                .isDeleted((byte) 0)
-                .build();
-        resumeRepository.save(resume);
+        return idempotency.execute(userId, idempotencyKey,
+                Arrays.asList("resume:create", targetJobId, title, dto.getTemplateId(), dto.getTargetJob(), dto.getIndustry()),
+                () -> {
+                    if (targetJobId != null) {
+                        jobService.lockJob(userId, targetJobId, true);
+                    }
+                    Template template = templateRepository.getById(dto.getTemplateId());
+                    if (template == null || template.getIsDeleted() != 0) {
+                        throw new BaseException(ErrorCode.NOT_FOUND, "模板不存在");
+                    }
 
-        contentService.initialize(resume.getId(), userId);
-        return resume.getId();
+                    LocalDateTime now = LocalDateTime.now();
+                    String lang = template.getConfigJson() != null
+                            && template.getConfigJson().getOptions() != null
+                            && "en".equals(template.getConfigJson().getOptions().get("labelLanguage"))
+                            ? "en-US"
+                            : "zh-CN";
+
+                    Resume resume = Resume.builder()
+                            .userId(userId)
+                            .jobId(targetJobId)
+                            .title(title)
+                            .templateId(dto.getTemplateId())
+                            .targetJob(dto.getTargetJob())
+                            .industry(dto.getIndustry())
+                            .language(lang)
+                            .lastCompileTime(now)
+                            .createTime(now)
+                            .updateTime(now)
+                            .isTop((byte) 0)
+                            .isDeleted((byte) 0)
+                            .build();
+                    resumeRepository.save(resume);
+
+                    contentService.initialize(resume.getId(), userId);
+                    return resume.getId();
+                });
     }
 
     @Override
-    public PageResult<ResumeListVO> listResumes(Long userId, int page, int size) {
-        IPage<Resume> resumePage = resumeRepository.lambdaQuery()
+    public PageResult<ResumeListVO> listResumes(Long userId, int page, int size, Long jobId, boolean ignoreTop) {
+        if (page < 1 || size < 1 || size > 100) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "分页参数不正确");
+        }
+        var query = resumeRepository.lambdaQuery()
                 .eq(Resume::getUserId, userId)
-                .orderByDesc(Resume::getIsTop)
+                .isNull(jobId != null && jobId == 0, Resume::getJobId)
+                .eq(jobId != null && jobId != 0, Resume::getJobId, jobId);
+        if (!ignoreTop) {
+            query.orderByDesc(Resume::getIsTop);
+        }
+        IPage<Resume> resumePage = query
                 .orderByDesc(Resume::getUpdateTime)
+                .orderByDesc(Resume::getId)
                 .page(new Page<>(page, size));
 
-        // 批量取模板名，避免 N+1
         List<Long> templateIds = resumePage.getRecords().stream()
                 .map(Resume::getTemplateId)
                 .filter(Objects::nonNull)
@@ -97,6 +139,7 @@ public class ResumeServiceImpl implements ResumeService {
         List<ResumeListVO> voList = resumePage.getRecords().stream()
                 .map(r -> ResumeListVO.builder()
                         .id(r.getId())
+                        .jobId(r.getJobId())
                         .title(r.getTitle())
                         .templateId(r.getTemplateId())
                         .templateName(r.getTemplateId() == null ? null : templateNameMap.get(r.getTemplateId()))
@@ -113,7 +156,6 @@ public class ResumeServiceImpl implements ResumeService {
 
     @Override
     public ResumeDetailVO getResumeDetail(Long id, Long userId) {
-        contentService.initialize(id, userId);
         Resume resume = getOwnedResume(id, userId);
 
         String templateName = null;
@@ -125,30 +167,32 @@ public class ResumeServiceImpl implements ResumeService {
         }
 
         List<ContentVO> contentList = resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
+                .eq(ResumeContent::getResumeId, id)
+                .eq(ResumeContent::getIsDeleted, 0)
                 .orderByAsc(ResumeContent::getSortOrder)
+                .orderByAsc(ResumeContent::getId)
                 .list()
                 .stream()
-                .map(c -> ContentVO.builder()
-                        .id(c.getId())
-                        .moduleType(c.getModuleType().getCode())
-                        .moduleData(c.getModuleData())
-                        .sortOrder(c.getSortOrder())
-                        .build())
+                .map(c -> {
+                    ModuleDocuments.validate(c.getModuleType(), c.getModuleData());
+                    return ContentVO.builder()
+                            .id(c.getId())
+                            .moduleType(c.getModuleType().getCode())
+                            .moduleData(c.getModuleData())
+                            .sortOrder(c.getSortOrder())
+                            .build();
+                })
                 .toList();
 
         return ResumeDetailVO.builder()
                 .id(resume.getId())
+                .jobId(resume.getJobId())
                 .userId(resume.getUserId())
                 .title(resume.getTitle())
                 .language(resume.getLanguage())
                 .lastCompileTime(resume.getLastCompileTime())
                 .targetJob(resume.getTargetJob())
                 .industry(resume.getIndustry())
-                .highestEdu(resume.getHighestEdu())
-                .collegeName(resume.getCollegeName())
-                .workYears(resume.getWorkYears())
-                .currentTitle(resume.getCurrentTitle())
                 .templateId(resume.getTemplateId())
                 .templateName(templateName)
                 .createTime(resume.getCreateTime())
@@ -160,14 +204,15 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     @Transactional
     public void updateResume(Long id, Long userId, ResumeUpdateDTO dto) {
-        readGuard.writable(id,userId);
+        readGuard.writable(id, userId);
         Resume resume = getOwnedResume(id, userId);
 
         if (dto.getTitle() != null) {
-            if (dto.getTitle().isBlank() || dto.getTitle().trim().length() > 100) {
+            String trimmed = dto.getTitle().trim();
+            if (trimmed.isEmpty() || trimmed.length() > 100) {
                 throw new BaseException(ErrorCode.INVALID_ARGUMENT, "简历名称须为 1 至 100 个字符");
             }
-            resume.setTitle(dto.getTitle().trim());
+            resume.setTitle(trimmed);
         }
         if (dto.getTemplateId() != null) {
             Template target = templateRepository.getById(dto.getTemplateId());
@@ -183,89 +228,112 @@ public class ResumeServiceImpl implements ResumeService {
             resume.setIndustry(dto.getIndustry());
         }
         if (dto.getLanguage() != null) {
+            if (!SUPPORTED_LANGUAGES.contains(dto.getLanguage())) {
+                throw new BaseException(ErrorCode.INVALID_ARGUMENT, "不支持的简历语言");
+            }
             resume.setLanguage(dto.getLanguage());
         }
         resume.setUpdateTime(LocalDateTime.now());
-        resume.setUpdateUser(userId);
         resumeRepository.updateById(resume);
     }
 
     @Override
     @Transactional
     public void deleteResume(Long id, Long userId) {
-        readGuard.writable(id,userId);
+        readGuard.writable(id, userId);
         getOwnedResume(id, userId);
-        // 逻辑删除简历（MyBatis-Plus 自动转 UPDATE is_deleted=1）
-        conversations.clear(id,userId);
+        conversations.clear(id, userId);
         resumeRepository.removeById(id);
-        // 同时软删其内容模块
         resumeContentRepository.lambdaUpdate()
-                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
+                .eq(ResumeContent::getResumeId, id)
+                .eq(ResumeContent::getIsDeleted, 0)
                 .set(ResumeContent::getIsDeleted, (byte) 1)
                 .update();
     }
 
     @Override
     @Transactional
-    public Long duplicateResume(Long id, Long userId) {
-        contentService.initialize(id, userId);
-        Resume source = getOwnedResume(id, userId);
+    public Long duplicateResume(Long sourceId, Long userId, Long targetJobId, String idempotencyKey) {
+        return idempotency.execute(userId, idempotencyKey,
+                Arrays.asList("resume:duplicate", sourceId, targetJobId),
+                () -> {
+                    if (targetJobId != null) {
+                        jobService.lockJob(userId, targetJobId, true);
+                    }
+                    Resume source = getOwnedResume(sourceId, userId);
+                    List<ResumeContent> sourceContent = resumeContentRepository.lambdaQuery()
+                            .eq(ResumeContent::getResumeId, sourceId)
+                            .eq(ResumeContent::getIsDeleted, 0)
+                            .orderByAsc(ResumeContent::getSortOrder)
+                            .orderByAsc(ResumeContent::getId)
+                            .list();
+                    sourceContent.forEach(c -> ModuleDocuments.validate(c.getModuleType(), c.getModuleData()));
 
-        LocalDateTime now = LocalDateTime.now();
-        Resume copy = Resume.builder()
-                .userId(userId)
-                .title(source.getTitle() + COPY_SUFFIX)
-                .customStyleJson(source.getCustomStyleJson())
-                .language(source.getLanguage())
-                .lastCompileTime(now)
-                .targetJob(source.getTargetJob())
-                .industry(source.getIndustry())
-                .highestEdu(source.getHighestEdu())
-                .collegeName(source.getCollegeName())
-                .workYears(source.getWorkYears())
-                .currentTitle(source.getCurrentTitle())
-                .templateId(source.getTemplateId())
-                .createTime(now)
-                .updateTime(now)
-                .createUser(userId)
-                .updateUser(userId)
-                .isDeleted((byte) 0)
-                .build();
-        resumeRepository.save(copy);
+                    LocalDateTime now = LocalDateTime.now();
+                    String baseTitle = source.getTitle() == null || source.getTitle().isBlank()
+                            ? "未命名简历"
+                            : source.getTitle().trim();
+                    int maxBaseLen = 100 - COPY_SUFFIX.length();
+                    String copyTitle = baseTitle.substring(0, Math.min(baseTitle.length(), maxBaseLen)) + COPY_SUFFIX;
 
-        // 深拷贝全部内容模块
-        resumeContentRepository.lambdaQuery()
-                .eq(ResumeContent::getResumeId, id).eq(ResumeContent::getIsDeleted, 0)
-                .list()
-                .forEach(c -> resumeContentRepository.save(ResumeContent.builder()
-                        .resumeId(copy.getId())
-                        .moduleType(c.getModuleType())
-                        .moduleData(new HashMap<>(c.getModuleData() == null ? Map.of() : c.getModuleData()))
-                        .sortOrder(c.getSortOrder())
-                        .isDeleted((byte) 0)
-                        .build()));
+                    // 简历库复制（targetJobId == null）强制生成未关联副本；岗位库复制显式绑定至目标岗位。
+                    Resume copy = Resume.builder()
+                            .userId(userId)
+                            .jobId(targetJobId)
+                            .title(copyTitle)
+                            .language(source.getLanguage())
+                            .lastCompileTime(now)
+                            .targetJob(source.getTargetJob())
+                            .industry(source.getIndustry())
+                            .templateId(source.getTemplateId())
+                            .createTime(now)
+                            .updateTime(now)
+                            .isTop((byte) 0)
+                            .isDeleted((byte) 0)
+                            .build();
+                    resumeRepository.save(copy);
 
-        return copy.getId();
+                    for (ResumeContent c : sourceContent) {
+                        resumeContentRepository.save(ResumeContent.builder()
+                                .resumeId(copy.getId())
+                                .moduleType(c.getModuleType())
+                                .moduleData(deepCopyMap(c.getModuleData()))
+                                .sortOrder(c.getSortOrder())
+                                .isDeleted((byte) 0)
+                                .build());
+                    }
+                    return copy.getId();
+                });
     }
 
     @Override
     @Transactional
     public void setTopResume(Long id, Long userId, Boolean isTop) {
-        readGuard.writable(id,userId);
+        readGuard.writable(id, userId);
         Resume resume = getOwnedResume(id, userId);
         boolean top = Boolean.TRUE.equals(isTop);
-
-        resume.setIsTop(top ? (byte) 1 : (byte) 0);
-        resume.setUpdateTime(LocalDateTime.now());
-        resume.setUpdateUser(userId);
-        resumeRepository.updateById(resume);
+        // 置顶仅调整简历库排序权重，不刷新 update_time，避免污染首页「最近简历」排序。
+        resumeRepository.lambdaUpdate()
+                .eq(Resume::getId, resume.getId())
+                .eq(Resume::getUserId, userId)
+                .set(Resume::getIsTop, top ? (byte) 1 : (byte) 0)
+                .update();
     }
 
-    // ==================== 内部方法 ====================
+    private Long resolveJobId(Long queryJobId, Long bodyJobId) {
+        if (queryJobId != null && bodyJobId != null && !Objects.equals(queryJobId, bodyJobId)) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "关联岗位参数冲突");
+        }
+        return queryJobId != null ? queryJobId : bodyJobId;
+    }
 
-    /**
-     * 校验简历归属，返回归属当前用户的简历；否则抛 404
-     */
+    private Map<String, Object> deepCopyMap(Map<String, Object> source) {
+        if (source == null || source.isEmpty()) {
+            return new LinkedHashMap<>();
+        }
+        return objectMapper.convertValue(source, MAP_TYPE);
+    }
+
     private Resume getOwnedResume(Long id, Long userId) {
         Resume resume = resumeRepository.getById(id);
         if (resume == null || !resume.getUserId().equals(userId)) {

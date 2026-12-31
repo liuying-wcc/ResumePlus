@@ -8,10 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.Map;
 
 /**
- * 更新简历内容模块请求体
- * <p>
- * moduleData 为任意 JSON：各模块结构不同（BASIC/WORK/EDU/PROJECT/SKILL/CUSTOM），
- * 由前端驱动 schema，后端仅负责原样存取。
+ * 新增/更新正式简历内容模块请求体（路线 B 九大标准模块 + CUSTOM）。
  */
 @Data
 @Builder
@@ -19,9 +16,9 @@ import java.util.Map;
 @AllArgsConstructor
 public class ContentUpdateDTO {
 
-    /** 模块类型（1:BASIC, 2:WORK, 3:EDU, 4:PROJECT, 5:SKILL, 6:CUSTOM） */
+    /** 模块类型编码（对应 ModuleTypeEnum：1 BASIC, 2 WORK, 3 EDU, 4 PROJECT, 5 SKILL, 6 CUSTOM, 8 HONORS, 9 SUMMARY, 10 INTERN, 11 OPENSOURCE） */
     private Integer moduleType;
 
-    /** 模块内容（任意 JSON 结构） */
+    /** 模块内容 JSON（按路线 B 模块结构校验） */
     private Map<String, Object> moduleData;
 }
