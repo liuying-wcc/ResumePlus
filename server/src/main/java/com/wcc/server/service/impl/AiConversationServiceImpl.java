@@ -23,7 +23,7 @@ public class AiConversationServiceImpl implements AiConversationService {
     public JsonNode query(String action, Long resumeId, Long id, String title, String model, Long before) {
         Long uid = UserContext.getUserId();
         if (resumeId<=0 || (id!=null && id<=0) || (before!=null && before<=0)
-                || (model!=null && !model.matches("[A-Z][A-Z0-9_]{0,19}"))
+                || (model!=null && !model.matches("[A-Z][A-Z0-9_]{0,63}"))
                 || ("rename".equals(action) && (title==null || title.isBlank() || title.length()>80)))
             throw new BaseException(ErrorCode.INVALID_ARGUMENT);
         var resume = resumes.getById(resumeId);

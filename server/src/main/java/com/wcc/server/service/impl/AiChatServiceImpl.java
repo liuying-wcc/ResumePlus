@@ -32,7 +32,7 @@ public class AiChatServiceImpl implements AiChatService {
     public SseEmitter stream(Long uid, AiChatSendDTO d) {
         if (d.resumeId() == null || d.text() == null || d.text().isBlank() || d.text().length()>1000000
                 || d.clientMessageId() == null || !d.clientMessageId().matches("[A-Za-z0-9_-]{1,80}")
-                || d.modelCode() == null || !d.modelCode().matches("[A-Z][A-Z0-9_]{0,19}"))
+                || d.modelCode() == null || !d.modelCode().matches("[A-Z][A-Z0-9_]{0,63}"))
             throw new BaseException(ErrorCode.INVALID_ARGUMENT);
         Resume resume = resumes.getById(d.resumeId());
         if (resume == null || resume.getIsDeleted()!=0 || !uid.equals(resume.getUserId()))

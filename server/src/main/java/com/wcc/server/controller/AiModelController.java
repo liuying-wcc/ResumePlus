@@ -15,6 +15,6 @@ public class AiModelController {
 
     @GetMapping("/applicant/ai/models")
     public Result<java.util.List<AiModelVO>> models() {
-        return Result.ok(service.models());
+        return Result.ok(service.models(UserContext.getUserId()));
     }
 }

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 public class AiModelServiceImpl implements AiModelService {
     private final AiPythonClient client;
 
-    public List<AiModelVO> models() {
-        return client.models();
+    public List<AiModelVO> models(Long userId) {
+        return client.models(userId);
     }
 }

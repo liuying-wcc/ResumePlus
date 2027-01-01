@@ -23,9 +23,16 @@ public class AiPythonClient {
     private final AiServiceProperties config;
 
     private InputStream request(String path, Object body, boolean stream) {
+        return request(path, body, stream, null);
+    }
+
+    private InputStream request(String path, Object body, boolean stream, java.time.Duration timeoutOverride) {
         try {
+            var timeout = timeoutOverride != null
+                    ? timeoutOverride
+                    : (stream ? config.getStreamTimeout() : config.getReadTimeout());
             var builder = HttpRequest.newBuilder(URI.create(config.getBaseUrl() + path))
-                    .timeout(stream ? config.getStreamTimeout() : config.getReadTimeout())
+                    .timeout(timeout)
                     .header("X-AI-Service-Token", config.getInternalToken());
             if (body != null) builder.header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));
@@ -53,11 +60,38 @@ public class AiPythonClient {
         }
     }
 
-    public List<AiModelVO> models() {
-        try (var in = request("/internal/ai/models", null, false)) {
+    public List<AiModelVO> models(Long userId) {
+        String path = userId == null ? "/internal/ai/models" : "/internal/ai/models?userId=" + userId;
+        try (var in = request(path, null, false)) {
             return Arrays.asList(json.treeToValue(json.readTree(in).required("models"), AiModelVO[].class));
         } catch (IOException e) {
             throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** 探测 Python 端内置供应商的环境变量密钥状态；AI 服务未启动时静默返回空，不阻塞设置页。 */
+    public Optional<Map<String, Boolean>> envStatus() {
+        try (var in = request("/internal/ai/models/env-status", null, false, java.time.Duration.ofSeconds(2))) {
+            var root = json.readTree(in).path("providers");
+            Map<String, Boolean> status = new LinkedHashMap<>();
+            var fields = root.fields();
+            while (fields.hasNext()) {
+                var entry = fields.next();
+                status.put(entry.getKey(), entry.getValue().asBoolean(false));
+            }
+            return Optional.of(status);
+        } catch (Exception ex) {
+            log.debug("AI env-status probe skipped type={}", ex.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    /** 发起单模型轻量连接测试（不落库 ai_run / ai_model_call）。 */
+    public com.fasterxml.jackson.databind.JsonNode testModel(Map<String, Object> body) {
+        try (var in = request("/internal/ai/models/test", body, false, java.time.Duration.ofSeconds(25))) {
+            return json.readTree(in);
+        } catch (IOException e) {
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE, "AI 服务暂不可用，请确认 ResumePlusAI 服务已启动");
         }
     }
 
