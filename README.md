@@ -5,7 +5,7 @@
 ## 环境与配置
 
 - 依赖：JDK 17、Maven、MySQL 8.0、Redis（本地默认 `127.0.0.1:6380`）。
-- 首次启动前创建被 Git 忽略的 `server/application-local.yml`，填写 `SPRING_DATASOURCE_PASSWORD`、`SPRING_DATA_REDIS_PASSWORD`、`JWT_SECRET`、`AI_INTERNAL_SERVICE_TOKEN`（也可通过同名环境变量传入）。
+- 首次启动前创建被 Git 忽略的 `server/application-local.yml`，填写 `SPRING_DATASOURCE_PASSWORD`、`SPRING_DATA_REDIS_PASSWORD`、`JWT_SECRET`、`AI_INTERNAL_SERVICE_TOKEN` 与可选的 `AI_CRYPTO_MASTER_KEY`（32 字节 Base64 或 64 位十六进制，独立于 `JWT_SECRET`，用于 AES-256-GCM 加密本机保存的 AI API Key；未配置时不影响非 AI 启动，也可通过同名环境变量传入）。
 - 常用覆盖变量：`SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATA_REDIS_HOST` / `PORT` / `DATABASE`、`UPLOAD_DIR`（默认 `./uploads`）、`RESUME_PRINT_PAGE_URL`（默认 `http://localhost:5173/print/resume`）、`AI_SERVICE_BASE_URL`（默认 `http://127.0.0.1:8000`）。
 
 ## 快速启动
