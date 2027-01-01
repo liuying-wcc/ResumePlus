@@ -16,6 +16,8 @@ ai:
     read-timeout: 30s
     stream-timeout: 210s
     sse-timeout: 240s
+  crypto:
+    master-key: ${AI_CRYPTO_MASTER_KEY:}
 
 # 文件上传根目录（头像等；Linux 部署用 UPLOAD_DIR 环境变量指定绝对路径）
 resumeplus:

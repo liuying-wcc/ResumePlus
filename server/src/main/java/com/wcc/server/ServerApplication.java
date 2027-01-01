@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 
 @SpringBootApplication
 @EnableConfigurationProperties({JwtProperties.class, ResumePlusProperties.class,
-        com.wcc.server.config.properties.AiServiceProperties.class})
+        com.wcc.server.config.properties.AiServiceProperties.class,
+        com.wcc.server.config.properties.AiCryptoProperties.class})
 @MapperScan("com.wcc.server.mapper")
 public class ServerApplication {
 
