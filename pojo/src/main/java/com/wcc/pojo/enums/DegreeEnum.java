@@ -7,13 +7,11 @@ import lombok.Getter;
  */
 @Getter
 public enum DegreeEnum {
-    SECONDARY("secondary", "中专"),
-    HIGH_SCHOOL("high_school", "高中"),
-    COLLEGE("college", "大专"),
-    BACHELOR("bachelor", "本科"),
-    MASTER("master", "硕士"),
     DOCTOR("doctor", "博士"),
-    MBA("mba", "MBA");
+    MASTER("master", "硕士"),
+    MBA("mba", "MBA"),
+    BACHELOR("bachelor", "本科"),
+    COLLEGE("college", "大专");
 
     private final String code;
     private final String label;
