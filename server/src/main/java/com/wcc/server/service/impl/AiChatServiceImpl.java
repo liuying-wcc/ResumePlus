@@ -24,6 +24,8 @@ import java.util.*;
 public class AiChatServiceImpl implements AiChatService {
     private final ResumeRepository resumes;
     private final ResumeConversations conversations;
+    private final ResumeReadService resumeRead;
+    private final AiContextReadService aiContext;
     private final AiPythonClient python;
     private final AiServiceProperties config;
     private final ThreadPoolTaskExecutor aiStreamExecutor;
@@ -43,9 +45,12 @@ public class AiChatServiceImpl implements AiChatService {
         if (refs.stream().anyMatch(ref -> ref == null || !ref.valid()
                 || ("SUGGESTION".equals(ref.source()) && d.conversationId() == null)))
             throw new BaseException(ErrorCode.INVALID_ARGUMENT);
+        boolean allowReadProfile = Boolean.TRUE.equals(d.allowReadProfile());
+        AiJobContextDTO job = aiContext.readJobContext(uid, resume.getJobId(), false).orElse(null);
+        Map<String, String> basicIntent = job == null ? resumeRead.readBasicIntent(resume.getId()) : Map.of();
         var request = new AiChatStreamDTO(UUID.randomUUID().toString(), d.clientMessageId(), uid.toString(),
                 d.resumeId().toString(), Objects.toString(d.conversationId(), null), d.modelCode(), d.text(),
-                refs.stream().distinct().toList());
+                refs.stream().distinct().toList(), allowReadProfile, job, basicIntent);
         log.info("AI access granted requestId={}", request.requestId());
         return forward(uid, request.requestId(), () -> python.stream(request));
     }

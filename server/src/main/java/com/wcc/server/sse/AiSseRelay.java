@@ -12,8 +12,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequiredArgsConstructor
 public class AiSseRelay {
     private static final java.util.Set<String> EVENTS = java.util.Set.of(
-            "start", "ready", "tool_start", "tool_end", "tool_error", "tool_cancelled",
-            "thinking_start", "thinking_delta", "thinking_end", "text", "done", "error");
+            "start", "ready", "stage", "tool_start", "tool_end", "tool_error", "tool_cancelled",
+            "thinking_start", "thinking_delta", "thinking_end", "text", "result", "done", "error");
     private final ObjectMapper json;
 
     public void relay(AiStreamContext ctx, InputStream stream) throws IOException {

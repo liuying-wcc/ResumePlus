@@ -6,4 +6,5 @@ public record AiChatSendDTO(
         String clientMessageId,
         String modelCode,
         String text,
-        java.util.List<AiReference> references) {}
+        java.util.List<AiReference> references,
+        Boolean allowReadProfile) {}

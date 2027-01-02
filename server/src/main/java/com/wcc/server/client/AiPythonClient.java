@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wcc.common.exception.BaseException;
 import com.wcc.common.result.ErrorCode;
 import com.wcc.pojo.dto.AiChatStreamDTO;
+import com.wcc.pojo.dto.AiRecommendInternalDTO;
 import com.wcc.pojo.vo.*;
 import com.wcc.server.config.properties.AiServiceProperties;
 import java.net.URI;
@@ -40,6 +41,9 @@ public class AiPythonClient {
             if (response.statusCode() == 200) {
                 if (body instanceof AiChatStreamDTO chat)
                     log.info("AI upstream connected requestId={} protocol={}", chat.requestId(), response.version());
+                else if (body instanceof AiRecommendInternalDTO rec)
+                    log.info("AI recommend connected requestId={} module={} protocol={}",
+                            rec.requestId(), rec.moduleType(), response.version());
                 return response.body();
             }
             int status = response.statusCode();
@@ -114,6 +118,20 @@ public class AiPythonClient {
 
     public AiChatStopVO stop(String id, Long uid) {
         try (var in = request("/internal/ai/chat/" + id + "/stop", Map.of("userId", uid.toString()), false)) {
+            return json.readValue(in, AiChatStopVO.class);
+        } catch (IOException e) {
+            throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** 发起新建简历「AI 分步推荐」单步生成 SSE 流（Java 已完成岗位去备注与素材脱敏）。 */
+    public InputStream recommendStep(AiRecommendInternalDTO dto) {
+        return request("/internal/ai/recommend/step", dto, true);
+    }
+
+    /** 停止正在进行的分步推荐单步生成任务。 */
+    public AiChatStopVO stopRecommend(String id, Long uid) {
+        try (var in = request("/internal/ai/recommend/" + id + "/stop", Map.of("userId", uid.toString()), false)) {
             return json.readValue(in, AiChatStopVO.class);
         } catch (IOException e) {
             throw new BaseException(ErrorCode.SERVICE_UNAVAILABLE);
