@@ -26,4 +26,7 @@ public class ContentVO {
 
     /** 排序序号 */
     private Integer sortOrder;
+
+    /** 单模块跨窗口乐观锁版本号（resume_content.version） */
+    private Long version;
 }

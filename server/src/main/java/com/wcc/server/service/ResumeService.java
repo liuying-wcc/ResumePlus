@@ -5,6 +5,7 @@ import com.wcc.pojo.dto.ResumeUpdateDTO;
 import com.wcc.pojo.vo.PageResult;
 import com.wcc.pojo.vo.ResumeDetailVO;
 import com.wcc.pojo.vo.ResumeListVO;
+import com.wcc.pojo.vo.VersionVO;
 
 public interface ResumeService {
 
@@ -26,9 +27,9 @@ public interface ResumeService {
     ResumeDetailVO getResumeDetail(Long id, Long userId);
 
     /**
-     * 更新简历元信息（title / templateId / targetJob / industry / language）
+     * 更新简历元信息（title / templateId / targetJob / industry / language），校验 resume.version 乐观锁。
      */
-    void updateResume(Long id, Long userId, ResumeUpdateDTO dto);
+    VersionVO updateResume(Long id, Long userId, ResumeUpdateDTO dto);
 
     /**
      * 删除简历（逻辑删除，同时软删内容模块与 AI 会话关联）

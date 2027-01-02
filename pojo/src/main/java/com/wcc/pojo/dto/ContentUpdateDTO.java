@@ -21,4 +21,7 @@ public class ContentUpdateDTO {
 
     /** 模块内容 JSON（按路线 B 模块结构校验） */
     private Map<String, Object> moduleData;
+
+    /** 乐观锁版本基线（更新单模块时传 resume_content.version，新增模块时传 resume.version） */
+    private Long version;
 }

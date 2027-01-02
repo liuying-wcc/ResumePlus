@@ -28,4 +28,7 @@ public class ResumeUpdateDTO {
 
     /** 语言（zh-CN / en-US） */
     private String language;
+
+    /** 当前正式简历版本基线（resume.version，必填） */
+    private Long version;
 }

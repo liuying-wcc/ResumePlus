@@ -8,7 +8,9 @@ import com.wcc.pojo.entity.ResumeContent;
 import com.wcc.pojo.entity.Template;
 import com.wcc.pojo.enums.ModuleTypeEnum;
 import com.wcc.pojo.enums.ProfileCategoryEnum;
+import com.wcc.pojo.vo.ContentCreateVO;
 import com.wcc.pojo.vo.ContentVO;
+import com.wcc.pojo.vo.VersionVO;
 import com.wcc.server.repository.ProfileItemRepository;
 import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
@@ -83,6 +85,35 @@ public class ResumeContentServiceImpl implements ResumeContentService {
         resumeRepository.updateById(resume);
     }
 
+    private long bumpResumeVersion(Resume resume) {
+        long next = currentVersion(resume.getVersion()) + 1L;
+        resume.setVersion(next);
+        touch(resume);
+        return next;
+    }
+
+    private void requireResumeVersion(Resume resume, Long expectedVersion) {
+        if (expectedVersion == null) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "缺少简历版本基线，请刷新后重试");
+        }
+        if (!Objects.equals(currentVersion(resume.getVersion()), expectedVersion)) {
+            throw new BaseException(ErrorCode.CONFLICT, "这份简历已在其他窗口更新，请刷新后再保存");
+        }
+    }
+
+    private void requireContentVersion(ResumeContent content, Long expectedVersion) {
+        if (expectedVersion == null) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "缺少模块版本基线，请刷新后重试");
+        }
+        if (!Objects.equals(currentVersion(content.getVersion()), expectedVersion)) {
+            throw new BaseException(ErrorCode.CONFLICT, "该模块已在其他窗口更新，请刷新后再保存");
+        }
+    }
+
+    private static long currentVersion(Long version) {
+        return version == null ? 1L : version;
+    }
+
     private Map<String, Object> sanitizeCustom(Map<String, Object> data) {
         ModuleDocuments.validate(ModuleTypeEnum.CUSTOM, data);
         if (data == null || !(data.get("title") instanceof String title) || title.trim().isEmpty()) {
@@ -108,6 +139,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
                 .moduleType(content.getModuleType().getCode())
                 .moduleData(content.getModuleData())
                 .sortOrder(content.getSortOrder())
+                .version(content.getVersion())
                 .build();
     }
 
@@ -121,9 +153,12 @@ public class ResumeContentServiceImpl implements ResumeContentService {
 
     @Override
     @Transactional
-    public ContentVO createModule(Long id, Long userId, Integer code, Map<String, Object> data) {
+    public ContentCreateVO createModule(
+            Long id, Long userId, Integer code, Map<String, Object> data, Long expectedResumeVersion) {
         readGuard.writable(id, userId);
         Resume resume = owned(id, userId);
+        requireResumeVersion(resume, expectedResumeVersion);
+
         List<ResumeContent> existing = activeRows(id);
         ModuleTypeEnum kind = resolveModuleType(code);
 
@@ -147,49 +182,61 @@ public class ResumeContentServiceImpl implements ResumeContentService {
                 .moduleType(kind)
                 .moduleData(initial)
                 .sortOrder(nextOrder)
+                .version(1L)
                 .isDeleted((byte) 0)
                 .build();
         resumeContentRepository.save(created);
-        touch(resume);
-        return toVo(created);
+        long nextResumeVersion = bumpResumeVersion(resume);
+        return new ContentCreateVO(toVo(created), nextResumeVersion);
     }
 
     @Override
     @Transactional
-    public void updateModule(Long id, Long userId, Long contentId, Map<String, Object> data) {
-        // TODO(Batch 6): 接入经确认的跨窗口保存并发版本基线
+    public VersionVO updateModule(
+            Long id, Long userId, Long contentId, Map<String, Object> data, Long expectedContentVersion) {
         readGuard.writable(id, userId);
         Resume resume = owned(id, userId);
         ResumeContent content = ownedRecord(id, contentId);
+        requireContentVersion(content, expectedContentVersion);
         ModuleDocuments.validate(content.getModuleType(), data);
 
         Map<String, Object> nextData = content.getModuleType() == ModuleTypeEnum.CUSTOM
                 ? sanitizeCustom(data)
                 : new LinkedHashMap<>(data);
+        long nextContentVersion = currentVersion(content.getVersion()) + 1L;
         content.setModuleData(nextData);
+        content.setVersion(nextContentVersion);
         resumeContentRepository.updateById(content);
+        // 双层乐观锁：单模块内容保存只递增 resume_content.version，不递增 resume.version，避免同页多模块互撞 409。
         touch(resume);
+        return new VersionVO(currentVersion(resume.getVersion()), nextContentVersion);
     }
 
     @Override
     @Transactional
-    public void deleteModule(Long id, Long userId, Long contentId) {
+    public VersionVO deleteModule(Long id, Long userId, Long contentId, Long expectedResumeVersion) {
         readGuard.writable(id, userId);
         Resume resume = owned(id, userId);
+        requireResumeVersion(resume, expectedResumeVersion);
+
         ResumeContent content = ownedRecord(id, contentId);
         if (content.getModuleType() != ModuleTypeEnum.CUSTOM) {
             throw new BaseException(ErrorCode.INVALID_ARGUMENT, "内置标准模块不可删除；内容为空时不会在简历中显示");
         }
         content.setIsDeleted((byte) 1);
+        content.setVersion(currentVersion(content.getVersion()) + 1L);
         resumeContentRepository.updateById(content);
-        touch(resume);
+        long nextResumeVersion = bumpResumeVersion(resume);
+        return new VersionVO(nextResumeVersion, null);
     }
 
     @Override
     @Transactional
-    public void reorder(Long id, Long userId, List<Long> ids) {
+    public VersionVO reorder(Long id, Long userId, List<Long> ids, Long expectedResumeVersion) {
         readGuard.writable(id, userId);
         Resume resume = owned(id, userId);
+        requireResumeVersion(resume, expectedResumeVersion);
+
         List<ResumeContent> movable = activeRows(id).stream()
                 .filter(c -> c.getModuleType() != ModuleTypeEnum.BASIC)
                 .toList();
@@ -207,7 +254,8 @@ public class ResumeContentServiceImpl implements ResumeContentService {
             target.setSortOrder((i + 1) * 10);
             resumeContentRepository.updateById(target);
         }
-        touch(resume);
+        long nextResumeVersion = bumpResumeVersion(resume);
+        return new VersionVO(nextResumeVersion, null);
     }
 
     /**
@@ -229,6 +277,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
                 .moduleType(ModuleTypeEnum.BASIC)
                 .moduleData(basicData)
                 .sortOrder(0)
+                .version(1L)
                 .isDeleted((byte) 0)
                 .build());
 
@@ -244,6 +293,7 @@ public class ResumeContentServiceImpl implements ResumeContentService {
                     .moduleType(type)
                     .moduleData(new LinkedHashMap<>(Map.of("items", List.of())))
                     .sortOrder((i + 1) * 10)
+                    .version(1L)
                     .isDeleted((byte) 0)
                     .build());
         }

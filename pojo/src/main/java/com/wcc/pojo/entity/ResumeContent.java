@@ -33,6 +33,8 @@ public class ResumeContent implements Serializable {
 
     private Integer sortOrder;
 
+    private Long version;
+
     private byte isDeleted;
 
 }

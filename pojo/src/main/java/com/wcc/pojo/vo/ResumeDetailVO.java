@@ -48,6 +48,9 @@ public class ResumeDetailVO {
 
     private LocalDateTime updateTime;
 
+    /** 跨窗口乐观锁版本号（resume.version） */
+    private Long version;
+
     /** 内容模块列表（按 sortOrder, id 升序） */
     private List<ContentVO> content;
 }

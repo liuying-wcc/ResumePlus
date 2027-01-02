@@ -15,6 +15,7 @@ import com.wcc.pojo.vo.ContentVO;
 import com.wcc.pojo.vo.PageResult;
 import com.wcc.pojo.vo.ResumeDetailVO;
 import com.wcc.pojo.vo.ResumeListVO;
+import com.wcc.pojo.vo.VersionVO;
 import com.wcc.server.repository.ResumeContentRepository;
 import com.wcc.server.repository.ResumeRepository;
 import com.wcc.server.repository.TemplateRepository;
@@ -100,6 +101,7 @@ public class ResumeServiceImpl implements ResumeService {
                             .lastCompileTime(now)
                             .createTime(now)
                             .updateTime(now)
+                            .version(1L)
                             .isTop((byte) 0)
                             .isDeleted((byte) 0)
                             .build();
@@ -180,6 +182,7 @@ public class ResumeServiceImpl implements ResumeService {
                             .moduleType(c.getModuleType().getCode())
                             .moduleData(c.getModuleData())
                             .sortOrder(c.getSortOrder())
+                            .version(c.getVersion())
                             .build();
                 })
                 .toList();
@@ -197,15 +200,23 @@ public class ResumeServiceImpl implements ResumeService {
                 .templateName(templateName)
                 .createTime(resume.getCreateTime())
                 .updateTime(resume.getUpdateTime())
+                .version(resume.getVersion())
                 .content(contentList)
                 .build();
     }
 
     @Override
     @Transactional
-    public void updateResume(Long id, Long userId, ResumeUpdateDTO dto) {
+    public VersionVO updateResume(Long id, Long userId, ResumeUpdateDTO dto) {
+        if (dto == null || dto.getVersion() == null) {
+            throw new BaseException(ErrorCode.INVALID_ARGUMENT, "缺少简历版本基线，请刷新后重试");
+        }
         readGuard.writable(id, userId);
-        Resume resume = getOwnedResume(id, userId);
+        Resume resume = getLockedOwnedResume(id, userId);
+        long currentVersion = resume.getVersion() == null ? 1L : resume.getVersion();
+        if (!Objects.equals(currentVersion, dto.getVersion())) {
+            throw new BaseException(ErrorCode.CONFLICT, "这份简历已在其他窗口更新，请刷新后再保存");
+        }
 
         if (dto.getTitle() != null) {
             String trimmed = dto.getTitle().trim();
@@ -233,8 +244,10 @@ public class ResumeServiceImpl implements ResumeService {
             }
             resume.setLanguage(dto.getLanguage());
         }
+        resume.setVersion(currentVersion + 1L);
         resume.setUpdateTime(LocalDateTime.now());
         resumeRepository.updateById(resume);
+        return new VersionVO(resume.getVersion(), null);
     }
 
     @Override
@@ -288,6 +301,7 @@ public class ResumeServiceImpl implements ResumeService {
                             .templateId(source.getTemplateId())
                             .createTime(now)
                             .updateTime(now)
+                            .version(1L)
                             .isTop((byte) 0)
                             .isDeleted((byte) 0)
                             .build();
@@ -299,6 +313,7 @@ public class ResumeServiceImpl implements ResumeService {
                                 .moduleType(c.getModuleType())
                                 .moduleData(deepCopyMap(c.getModuleData()))
                                 .sortOrder(c.getSortOrder())
+                                .version(1L)
                                 .isDeleted((byte) 0)
                                 .build());
                     }
@@ -337,6 +352,18 @@ public class ResumeServiceImpl implements ResumeService {
     private Resume getOwnedResume(Long id, Long userId) {
         Resume resume = resumeRepository.getById(id);
         if (resume == null || !resume.getUserId().equals(userId)) {
+            throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
+        }
+        return resume;
+    }
+
+    private Resume getLockedOwnedResume(Long id, Long userId) {
+        Resume resume = resumeRepository.lambdaQuery()
+                .eq(Resume::getId, id)
+                .eq(Resume::getIsDeleted, 0)
+                .last("FOR UPDATE")
+                .one();
+        if (resume == null || !Objects.equals(resume.getUserId(), userId)) {
             throw new BaseException(ErrorCode.NOT_FOUND, "简历不存在");
         }
         return resume;

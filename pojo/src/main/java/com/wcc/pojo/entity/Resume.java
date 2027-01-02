@@ -44,6 +44,8 @@ public class Resume implements Serializable {
 
     private LocalDateTime updateTime;
 
+    private Long version;
+
     @TableLogic
     private byte isDeleted;
 }

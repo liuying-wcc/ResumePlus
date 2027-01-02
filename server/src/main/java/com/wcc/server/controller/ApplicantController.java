@@ -2,14 +2,16 @@ package com.wcc.server.controller;
 
 import com.wcc.common.context.UserContext;
 import com.wcc.common.result.Result;
+import com.wcc.pojo.dto.ContentOrderDTO;
 import com.wcc.pojo.dto.ContentUpdateDTO;
 import com.wcc.pojo.dto.ResumeCreateDTO;
 import com.wcc.pojo.dto.ResumeTopDTO;
 import com.wcc.pojo.dto.ResumeUpdateDTO;
-import com.wcc.pojo.vo.ContentVO;
+import com.wcc.pojo.vo.ContentCreateVO;
 import com.wcc.pojo.vo.PageResult;
 import com.wcc.pojo.vo.ResumeDetailVO;
 import com.wcc.pojo.vo.ResumeListVO;
+import com.wcc.pojo.vo.VersionVO;
 import com.wcc.server.service.ResumeContentService;
 import com.wcc.server.service.ResumeExportService;
 import com.wcc.server.service.ResumeService;
@@ -28,8 +30,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 本机所有者的正式简历与内容模块接口
@@ -72,10 +72,9 @@ public class ApplicantController {
     }
 
     @PutMapping("/resumes/{id}")
-    public Result<?> updateResume(@PathVariable Long id, @RequestBody ResumeUpdateDTO dto) {
+    public Result<VersionVO> updateResume(@PathVariable Long id, @RequestBody ResumeUpdateDTO dto) {
         Long userId = UserContext.getUserId();
-        resumeService.updateResume(id, userId, dto);
-        return Result.ok(null);
+        return Result.ok(resumeService.updateResume(id, userId, dto));
     }
 
     @DeleteMapping("/resumes/{id}")
@@ -105,26 +104,34 @@ public class ApplicantController {
     }
 
     @PostMapping("/resumes/{id}/content")
-    public Result<ContentVO> createContent(@PathVariable Long id, @RequestBody ContentUpdateDTO dto) {
-        return Result.ok(resumeContentService.createModule(id, UserContext.getUserId(), dto.getModuleType(), dto.getModuleData()));
+    public Result<ContentCreateVO> createContent(@PathVariable Long id, @RequestBody ContentUpdateDTO dto) {
+        return Result.ok(resumeContentService.createModule(
+                id, UserContext.getUserId(), dto.getModuleType(), dto.getModuleData(), dto.getVersion()));
     }
 
     @PutMapping("/resumes/{id}/content/order")
-    public Result<?> orderContent(@PathVariable Long id, @RequestBody List<Long> ids) {
-        resumeContentService.reorder(id, UserContext.getUserId(), ids);
-        return Result.ok(null);
+    public Result<VersionVO> orderContent(@PathVariable Long id, @RequestBody ContentOrderDTO dto) {
+        if (dto == null) {
+            return Result.fail(4001, "缺少排序参数");
+        }
+        return Result.ok(resumeContentService.reorder(id, UserContext.getUserId(), dto.getIds(), dto.getVersion()));
     }
 
     @PutMapping("/resumes/{id}/content/{contentId}")
-    public Result<?> updateContent(@PathVariable Long id, @PathVariable Long contentId, @RequestBody ContentUpdateDTO dto) {
-        resumeContentService.updateModule(id, UserContext.getUserId(), contentId, dto.getModuleData());
-        return Result.ok(null);
+    public Result<VersionVO> updateContent(
+            @PathVariable Long id,
+            @PathVariable Long contentId,
+            @RequestBody ContentUpdateDTO dto) {
+        return Result.ok(resumeContentService.updateModule(
+                id, UserContext.getUserId(), contentId, dto.getModuleData(), dto.getVersion()));
     }
 
     @DeleteMapping("/resumes/{id}/content/{contentId}")
-    public Result<?> deleteContent(@PathVariable Long id, @PathVariable Long contentId) {
-        resumeContentService.deleteModule(id, UserContext.getUserId(), contentId);
-        return Result.ok(null);
+    public Result<VersionVO> deleteContent(
+            @PathVariable Long id,
+            @PathVariable Long contentId,
+            @RequestParam(required = false) Long version) {
+        return Result.ok(resumeContentService.deleteModule(id, UserContext.getUserId(), contentId, version));
     }
 
     @PostMapping("/resumes/{id}/export")
